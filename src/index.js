@@ -14,6 +14,7 @@ const mediaRoutes = require('./routes/media')
 const groupRoutes = require('./routes/groups')
 const webhookRoutes = require('./routes/webhooks')
 const contactRoutes = require('./routes/contacts')
+const policyRoutes = require('./routes/policy')
 
 const app = express()
 
@@ -80,6 +81,7 @@ app.use('/api/webhooks', webhookRoutes)
 app.use('/api/sessions/:sessionId/contacts', contactRoutes)
 app.use('/api/sessions/:sessionId/messages', mediaRoutes)
 app.use('/api/sessions/:sessionId/groups', groupRoutes)
+app.use('/api/sessions/:sessionId', policyRoutes)
 
 // 404 + error handler JSON terpusat (termasuk body JSON rusak / terlalu besar)
 app.use((req, res) => {

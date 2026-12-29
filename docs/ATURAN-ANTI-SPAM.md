@@ -65,3 +65,25 @@ pengelola gateway berhak mencabut API key/sesi yang dipakai untuk
 spam. Aturan ini berlaku untuk semua jalur pemakaian: agent AI
 (lihat [AGENT-RUNBOOK.md](AGENT-RUNBOOK.md)) dan aplikasi
 (lihat [INTEGRASI-APP.md](INTEGRASI-APP.md)).
+
+## Penegakan teknis di gateway
+
+Aturan di atas dijaga kode, bukan hanya tulisan:
+
+- **Antrean serial per sesi** dengan jeda minimum 1 detik + jitter
+  acak sampai 1 detik antar kiriman (lantai jeda 500ms, tidak bisa
+  dimatikan lewat env). Berlaku untuk teks, broadcast, dan media.
+- **Cap kirim** default 60/jam dan 300/hari per sesi
+  (`WA_SEND_MAX_PER_HOUR`, `WA_SEND_MAX_PER_DAY`); melewati cap
+  ditolak HTTP 429.
+- **Opt-out**: penerima yang membalas `STOP`/`BERHENTI` di chat
+  pribadi otomatis masuk daftar opt-out permanen dan kiriman
+  berikutnya ke dia ditolak HTTP 403. Daftar bisa dikelola lewat
+  `GET/POST/DELETE /api/sessions/:id/opt-outs`.
+- **Kill switch**: `WA_SEND_DISABLED=true` menolak semua
+  pengiriman (HTTP 403) tanpa mematikan gateway.
+- **Idempotency**: kirim header `Idempotency-Key` (atau field
+  `idempotency_key`); retry dengan kunci sama mengembalikan hasil
+  lama tanpa mengirim ulang.
+- Status policy dan pemakaian cap: `GET /api/sessions/:id/policy`.
+  Semua kiriman tercatat di tabel `send_log`.

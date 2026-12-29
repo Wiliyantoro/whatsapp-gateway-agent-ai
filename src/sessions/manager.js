@@ -27,6 +27,7 @@ const db = require('../db')
 const { deliverWebhook } = require('../utils/webhook')
 const config = require('../config')
 const { parseOwnerJids, trustFields } = require('../utils/trust')
+const { isOptOutMessage } = require('../utils/policy')
 
 const ownerJids = parseOwnerJids(config.ownerNumbers)
 
@@ -117,6 +118,25 @@ async function handleIncomingMessage(sessionId, msg) {
   // Era LID: JID utama bisa @lid, nomor telepon ada di JID alternatif.
   const fromAlt = msg.key.participantAlt || msg.key.remoteJidAlt || null
   const trust = trustFields([from, fromAlt], ownerJids)
+  // Anti-spam: balasan STOP/BERHENTI di chat pribadi = opt-out permanen.
+  let optedOut = false
+  if (!isGroup && isOptOutMessage(body)) {
+    optedOut = true
+    try {
+      db.run(
+        'INSERT OR REPLACE INTO opt_outs (session_id, jid, reason, created_at) VALUES (?, ?, ?, ?)',
+        [sessionId, from, 'pesan STOP', Date.now()]
+      )
+      if (fromAlt && fromAlt !== from) {
+        db.run(
+          'INSERT OR REPLACE INTO opt_outs (session_id, jid, reason, created_at) VALUES (?, ?, ?, ?)',
+          [sessionId, fromAlt, 'pesan STOP', Date.now()]
+        )
+      }
+    } catch (err) {
+      console.error('[opt-out] gagal mencatat:', err.message)
+    }
+  }
 
   // Lewati duplikat (Baileys bisa mengirim ulang event yang sama).
   const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
@@ -143,6 +163,7 @@ async function handleIncomingMessage(sessionId, msg) {
       push_name: msg.pushName || null,
       body,
       timestamp,
+      opted_out: optedOut,
       ...trust,
     },
   }

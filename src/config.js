@@ -38,6 +38,13 @@ module.exports = {
   allowInsecureWebhooks: getBool('ALLOW_INSECURE_WEBHOOKS', false),
   allowPrivateWebhookUrls: getBool('ALLOW_PRIVATE_WEBHOOK_URLS', false),
   broadcastDelayMs: getInt('BROADCAST_DELAY_MS', 250, { allowZero: true }),
+  // Policy anti-ban: cap kirim per sesi, jeda minimum antar kiriman
+  // (lantai 500ms, env hanya bisa menaikkan), jitter acak, kill switch.
+  sendMaxPerHour: getInt('WA_SEND_MAX_PER_HOUR', 60),
+  sendMaxPerDay: getInt('WA_SEND_MAX_PER_DAY', 300),
+  sendMinDelayMs: Math.max(500, getInt('WA_SEND_MIN_DELAY_MS', 1000, { allowZero: true })),
+  sendJitterMs: getInt('WA_SEND_JITTER_MS', 1000, { allowZero: true }),
+  sendDisabled: getBool('WA_SEND_DISABLED', false),
   trustProxy: getBool('TRUST_PROXY', false),
   // Nomor pemilik (pisah koma) untuk penanda is_owner/command_allowed
   // pada webhook pesan masuk (anti prompt-injection). Kosong = tidak
