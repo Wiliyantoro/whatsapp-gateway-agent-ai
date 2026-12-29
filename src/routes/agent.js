@@ -133,12 +133,27 @@ router.post('/edit', authenticate, requireOwnedSession, async (req, res) => {
   await sock.sendMessage(chat_id, { text, edit: { remoteJid: chat_id, id: message_id, fromMe: true } })
   return res.json({ status: 'ok' })
 })
+// Hapus untuk semua orang (revoke): hanya pesan sendiri.
 router.post('/delete-message', authenticate, requireOwnedSession, async (req, res) => {
   const sock = sockOr400(req, res); if (!sock) return undefined
   const { chat_id, message_id } = req.body || {}
   if (!chat_id || !message_id) return res.status(400).json({ error: 'chat_id dan message_id wajib' })
   await sock.sendMessage(chat_id, { delete: { remoteJid: chat_id, id: message_id, fromMe: true } })
   return res.json({ status: 'ok' })
+})
+// Hapus untuk diri sendiri saja: pesan hilang dari akun ini, orang lain tetap melihat.
+router.post('/delete-for-me', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const { chat_id, message_id, participant, from_me, timestamp } = req.body || {}
+  if (!chat_id || !message_id) return res.status(400).json({ error: 'chat_id dan message_id wajib' })
+  await sock.chatModify({
+    deleteForMe: {
+      deleteMedia: true,
+      key: { remoteJid: chat_id, id: message_id, participant, fromMe: !!from_me },
+      timestamp: Number(timestamp) || Math.floor(Date.now() / 1000),
+    },
+  }, chat_id)
+  return res.json({ status: 'ok', scope: 'diri-sendiri' })
 })
 router.post('/quote', authenticate, requireOwnedSession, async (req, res) => {
   const { to, text, quoted_id, quoted_body, quoted_from } = req.body || {}
