@@ -117,15 +117,24 @@ function storeHistoryMessages(sessionId, messages) {
     if (!remoteJid || remoteJid === 'status@broadcast') continue
     const messageId = msg.key.id
     if (!messageId) continue
-    const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
-    if (existing) continue
     const isGroup = remoteJid.endsWith('@g.us')
-    const from = msg.key.fromMe ? 'me' : isGroup ? msg.key.participant || remoteJid : remoteJid
+    const participant = msg.key.participant || msg.participant || msg.key.participantAlt || null
+    const from = msg.key.fromMe ? 'me' : isGroup ? participant || remoteJid : remoteJid
+    const senderName = msg.pushName || null
+    const existing = db.get('SELECT id, from_jid, sender_name FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
+    if (existing) {
+      // Lengkapi pengirim baris lama yang belum punya nama/participant.
+      if ((!existing.sender_name && senderName) || (existing.from_jid === remoteJid && from !== remoteJid)) {
+        db.run('UPDATE messages SET from_jid = ?, sender_name = COALESCE(?, sender_name) WHERE id = ?',
+          [from, senderName, existing.id])
+      }
+      continue
+    }
     db.run(
-      `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, sender_name, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [uuidv4(), sessionId, msg.key.fromMe ? 'out' : 'in', from, remoteJid,
-       extractMessageBody(msg.message), messageId, messageTimestampMs(msg.messageTimestamp)]
+       extractMessageBody(msg.message), messageId, senderName, messageTimestampMs(msg.messageTimestamp)]
     )
     stored += 1
   }
@@ -202,9 +211,9 @@ async function handleIncomingMessage(sessionId, msg) {
   if (existing) return
 
   db.run(
-    `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
-     VALUES (?, ?, 'in', ?, ?, ?, ?, ?)`,
-    [uuidv4(), sessionId, from, remoteJid, body, messageId, timestamp]
+    `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, sender_name, timestamp)
+     VALUES (?, ?, 'in', ?, ?, ?, ?, ?, ?)`,
+    [uuidv4(), sessionId, from, remoteJid, body, messageId, msg.pushName || null, timestamp]
   )
 
   const payload = {

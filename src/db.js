@@ -71,6 +71,7 @@ async function init() {
       to_jid TEXT,
       body TEXT,
       message_id TEXT,
+      sender_name TEXT,
       timestamp INTEGER NOT NULL
     );
 
@@ -121,6 +122,14 @@ async function init() {
     } catch (err) {
       console.warn('[db] index dilewati:', err.message)
     }
+  }
+
+  // Migrasi ringan untuk database lama.
+  try {
+    const cols = db.exec('PRAGMA table_info(messages)')[0]?.values.map((r) => r[1]) || []
+    if (!cols.includes('sender_name')) db.run('ALTER TABLE messages ADD COLUMN sender_name TEXT')
+  } catch (err) {
+    console.warn('[db] migrasi sender_name dilewati:', err.message)
   }
 
   exportToFile()
