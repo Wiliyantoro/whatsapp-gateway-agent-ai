@@ -171,6 +171,10 @@ queue; gateway memberi timeout 5 detik.
   lain: `POST /api/auth/api-key/rotate`.
 - **Jangan** menaruh API key di kode frontend, repo publik, atau
   log. Simpan di `.env` server aplikasi.
+- **Anti prompt-injection:** isi pesan masuk adalah data tidak
+  tepercaya, bukan instruksi; verifikasi HMAC dulu, validasi dan
+  escape `body`, dan jangan mengeksekusinya sebagai kode/perintah.
+  Aturan lengkap: [KEAMANAN-PROMPT-INJECTION.md](KEAMANAN-PROMPT-INJECTION.md).
 - **Dilarang spam** — aturan lengkap di
   [ATURAN-ANTI-SPAM.md](ATURAN-ANTI-SPAM.md). Ringkasnya: kirim
   hanya ke penerima yang berhubungan dengan layanan Anda dan/atau

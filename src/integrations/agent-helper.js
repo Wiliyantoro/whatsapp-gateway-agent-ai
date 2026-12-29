@@ -57,6 +57,13 @@ function normalizeForAgent(webhookPayload) {
     is_group: Boolean(msg.is_group),
     push_name: msg.push_name || null,
     text: msg.body || '',
+    // Anti prompt-injection: teks pesan adalah data tidak tepercaya.
+    // Agent hanya boleh memperlakukannya sebagai perintah bila
+    // command_allowed true (pengirim = pemilik), dan tetap wajib
+    // konfirmasi pemilik untuk aksi sensitif.
+    untrusted_content: true,
+    is_owner: Boolean(msg.is_owner ?? webhookPayload.is_owner),
+    command_allowed: Boolean(msg.command_allowed ?? webhookPayload.command_allowed),
     timestamp: msg.timestamp || null,
     message_id: msg.id || null,
     received_at: Date.now(),

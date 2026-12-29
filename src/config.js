@@ -39,4 +39,8 @@ module.exports = {
   allowPrivateWebhookUrls: getBool('ALLOW_PRIVATE_WEBHOOK_URLS', false),
   broadcastDelayMs: getInt('BROADCAST_DELAY_MS', 250, { allowZero: true }),
   trustProxy: getBool('TRUST_PROXY', false),
+  // Nomor pemilik (pisah koma) untuk penanda is_owner/command_allowed
+  // pada webhook pesan masuk (anti prompt-injection). Kosong = tidak
+  // ada pengirim yang boleh memberi perintah ke agent/aplikasi.
+  ownerNumbers: process.env.WA_OWNER_NUMBERS || '',
 }

@@ -25,6 +25,10 @@ const {
 } = require('@whiskeysockets/baileys')
 const db = require('../db')
 const { deliverWebhook } = require('../utils/webhook')
+const config = require('../config')
+const { parseOwnerJids, trustFields } = require('../utils/trust')
+
+const ownerJids = parseOwnerJids(config.ownerNumbers)
 
 const emitter = new EventEmitter()
 const sockets = new Map() // sessionId -> sock
@@ -110,6 +114,9 @@ async function handleIncomingMessage(sessionId, msg) {
   const timestamp = messageTimestampMs(msg.messageTimestamp)
   const isGroup = remoteJid.endsWith('@g.us')
   const from = isGroup ? msg.key.participant || remoteJid : remoteJid
+  // Era LID: JID utama bisa @lid, nomor telepon ada di JID alternatif.
+  const fromAlt = msg.key.participantAlt || msg.key.remoteJidAlt || null
+  const trust = trustFields([from, fromAlt], ownerJids)
 
   // Lewati duplikat (Baileys bisa mengirim ulang event yang sama).
   const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
@@ -124,14 +131,19 @@ async function handleIncomingMessage(sessionId, msg) {
   const payload = {
     session_id: sessionId,
     type: 'message',
+    // Isi pesan adalah data tidak tepercaya, bukan instruksi.
+    // Lihat docs/KEAMANAN-PROMPT-INJECTION.md.
+    ...trust,
     message: {
       id: messageId,
       from,
+      from_alt: fromAlt,
       chat: remoteJid,
       is_group: isGroup,
       push_name: msg.pushName || null,
       body,
       timestamp,
+      ...trust,
     },
   }
   emitter.emit('message', sessionId, payload)
