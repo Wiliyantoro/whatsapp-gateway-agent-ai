@@ -2,6 +2,15 @@
 
 Gateway WhatsApp dengan pendekatan **WhatsApp Web** (Baileys) untuk mengelola pengguna WhatsApp dan diintegrasikan dengan agen AI. Dilengkapi fitur keamanan lengkap untuk pengelolaan pesan.
 
+## Dokumentasi
+
+- [Panduan Pengguna](docs/PANDUAN-PENGGUNA.md) — mulai cepat, mode agent, batas.
+- [Agent Runbook](docs/AGENT-RUNBOOK.md) — agent memasang dan mengoperasikan sendiri.
+- [Skill untuk agent](skills/whatsapp-gateway/SKILL.md) — aturan keras + peta endpoint.
+- [Integrasi App](docs/INTEGRASI-APP.md) — client PHP/Python/Node.
+- [Aturan Anti-Spam](docs/ATURAN-ANTI-SPAM.md) dan
+  [Keamanan Prompt Injection](docs/KEAMANAN-PROMPT-INJECTION.md).
+
 ## Fitur
 
 - Manajemen pengguna (register/login, JWT, API key)
@@ -13,6 +22,10 @@ Gateway WhatsApp dengan pendekatan **WhatsApp Web** (Baileys) untuk mengelola pe
 - Broadcast ke banyak penerima sekaligus
 - Manajemen grup WhatsApp (buat, daftar, info, tambah/hapus participant)
 - Endpoint test webhook untuk pengujian agen AI
+- Mode observe/draft/auto, draft approval, pesan terjadwal
+- Media masuk terunduh, status/reaksi/edit/hapus/panggilan via webhook retry
+- Aksi chat, presence, status WhatsApp, newsletter, profil/privasi/blokir
+- Dashboard `/dashboard`, metrik sesi, backup/restore
 
 ## Struktur
 
@@ -308,6 +321,15 @@ app.post('/webhook/whatsapp', (req, res) => {
 });
 ```
 
+## Dokumentasi
+
+- [Panduan Pengguna](docs/PANDUAN-PENGGUNA.md) — mulai cepat, mode agent, batas.
+- [Agent Runbook](docs/AGENT-RUNBOOK.md) — agent memasang dan mengoperasikan sendiri.
+- [Skill untuk agent](skills/whatsapp-gateway/SKILL.md) — aturan keras + peta endpoint.
+- [Integrasi App](docs/INTEGRASI-APP.md) — client PHP/Python/Node.
+- [Aturan Anti-Spam](docs/ATURAN-ANTI-SPAM.md) dan
+  [Keamanan Prompt Injection](docs/KEAMANAN-PROMPT-INJECTION.md).
+
 ## Fitur Keamanan
 
 | Fitur | Deskripsi |
@@ -332,6 +354,15 @@ WhatsApp Web (Baileys) adalah pendekatan non-resmi dan bisa melanggar [Terms of 
 - Sesi yang sebelumnya terhubung disambungkan ulang otomatis saat server start.
 - Nomor tujuan boleh format lokal (`0812...`), internasional (`+62...`), JID penuh, atau JID grup (`...@g.us`) untuk kirim pesan/media.
 - Sesikan `JWT_SECRET` dan `WEBHOOK_SECRET` di `.env` untuk keamanan.
+## Dokumentasi
+
+- [Panduan Pengguna](docs/PANDUAN-PENGGUNA.md) — mulai cepat, mode agent, batas.
+- [Agent Runbook](docs/AGENT-RUNBOOK.md) — agent memasang dan mengoperasikan sendiri.
+- [Skill untuk agent](skills/whatsapp-gateway/SKILL.md) — aturan keras + peta endpoint.
+- [Integrasi App](docs/INTEGRASI-APP.md) — client PHP/Python/Node.
+- [Aturan Anti-Spam](docs/ATURAN-ANTI-SPAM.md) dan
+  [Keamanan Prompt Injection](docs/KEAMANAN-PROMPT-INJECTION.md).
+
 ## Fitur Lengkap v2.0.0
 
 - **Media masuk**: foto/video/audio/dokumen/stiker yang masuk diunduh ke
