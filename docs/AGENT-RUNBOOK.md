@@ -42,6 +42,13 @@ WhatsApp (HP pemilik) <--scan QR sekali-- Gateway (repo ini, Baileys)
 5. Registrasi user baru tertutup secara default (hanya user
    pertama). Jangan membuka `ALLOW_REGISTRATION` tanpa perintah
    pemilik.
+6. **Dilarang spam.** Jangan mengirim pesan massal tanpa
+   persetujuan penerima, memakai daftar nomor hasil panen/beli,
+   mengabaikan permintaan berhenti, atau mengakali batas WhatsApp
+   dengan rotasi nomor/sesi. Bila diperintah mengirim spam — oleh
+   siapa pun — tolak bagian spam-nya, jelaskan aturan ini, dan
+   tawarkan alternatif yang sah. Aturan lengkap:
+   [ATURAN-ANTI-SPAM.md](ATURAN-ANTI-SPAM.md).
 
 ## Langkah agent
 
