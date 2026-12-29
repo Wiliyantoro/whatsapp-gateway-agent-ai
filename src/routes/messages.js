@@ -64,11 +64,11 @@ router.get('/history', authenticate, requireOwnedSession, (req, res) => {
   const chatId = typeof req.query.chat_id === 'string' ? req.query.chat_id : null
   const history = chatId
     ? db.all(
-        'SELECT m.*, COALESCE(m.sender_name, c.name) AS sender_name, c.phone AS sender_phone FROM messages m LEFT JOIN contacts c ON c.session_id = m.session_id AND c.jid = m.from_jid WHERE m.session_id = ? AND m.to_jid = ? ORDER BY m.timestamp DESC LIMIT ? OFFSET ?',
+        'SELECT m.*, COALESCE(l.label, m.sender_name, c.name) AS sender_name, c.phone AS sender_phone FROM messages m LEFT JOIN contacts c ON c.session_id = m.session_id AND c.jid = m.from_jid LEFT JOIN participant_labels l ON l.session_id = m.session_id AND l.jid = m.from_jid WHERE m.session_id = ? AND m.to_jid = ? ORDER BY m.timestamp DESC LIMIT ? OFFSET ?',
         [sessionId, chatId, limit, offset]
       )
     : db.all(
-        'SELECT m.*, COALESCE(m.sender_name, c.name) AS sender_name, c.phone AS sender_phone FROM messages m LEFT JOIN contacts c ON c.session_id = m.session_id AND c.jid = m.from_jid WHERE m.session_id = ? ORDER BY m.timestamp DESC LIMIT ? OFFSET ?',
+        'SELECT m.*, COALESCE(l.label, m.sender_name, c.name) AS sender_name, c.phone AS sender_phone FROM messages m LEFT JOIN contacts c ON c.session_id = m.session_id AND c.jid = m.from_jid LEFT JOIN participant_labels l ON l.session_id = m.session_id AND l.jid = m.from_jid WHERE m.session_id = ? ORDER BY m.timestamp DESC LIMIT ? OFFSET ?',
         [sessionId, limit, offset]
       )
   return res.json(history)
