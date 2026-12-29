@@ -162,6 +162,7 @@ Autentikasi menggunakan salah satu:
 - `GET /api/sessions/:id` — detail sesi
 - `GET /api/sessions/:id/qr` — ambil QR code (base64 data URL) untuk scan
 - `POST /api/sessions/:id/connect` — hubungkan sesi (scan QR via WhatsApp)
+- `POST /api/sessions/:id/pairing-code` — alternatif QR: minta kode tautan 8 digit (`phone`), masukkan di WhatsApp > Perangkat tertaut > Tautkan dengan nomor telepon saja. Kode sama sensitifnya dengan QR, hanya untuk pemilik nomor
 - `POST /api/sessions/:id/disconnect` — putuskan koneksi (kredensial tetap disimpan)
 - `DELETE /api/sessions/:id` — hapus sesi permanen (kredensial + riwayat ikut dihapus)
 

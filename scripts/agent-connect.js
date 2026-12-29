@@ -22,6 +22,8 @@
  *   WA_QR_PATH             default ./qr.png
  *   WA_STATE_PATH          default ./.agent-state.json
  *   WA_CONNECT_TIMEOUT_MS  default 180000 (3 menit untuk scan)
+ *   WA_PAIRING_PHONE       opsional; bila diisi, minta pairing code 8 digit
+ *                          untuk nomor ini sebagai alternatif scan QR
  *
  * Kode keluar: 0 = connected, 2 = QR tersimpan tapi belum ter-scan
  * sampai timeout (jalankan lagi untuk QR baru), 1 = error lain.
@@ -39,6 +41,7 @@ const SESSION_NAME = process.env.WA_SESSION_NAME || 'Utama'
 const QR_PATH = path.resolve(process.env.WA_QR_PATH || 'qr.png')
 const STATE_PATH = path.resolve(process.env.WA_STATE_PATH || '.agent-state.json')
 const TIMEOUT_MS = Number(process.env.WA_CONNECT_TIMEOUT_MS || 180000)
+const PAIRING_PHONE = process.env.WA_PAIRING_PHONE || ''
 
 if (!USERNAME || !PASSWORD) {
   console.error('WA_GATEWAY_USERNAME dan WA_GATEWAY_PASSWORD wajib diisi.')
@@ -121,6 +124,18 @@ async function main() {
   if (connect.data.status === 'connected') {
     console.log('STATUS=connected')
     return
+  }
+
+  if (PAIRING_PHONE) {
+    // Beri socket waktu membuka koneksi sebelum minta pairing code.
+    await sleep(3000)
+    const pairing = await api('POST', `/api/sessions/${sessionId}/pairing-code`, { token, body: { phone: PAIRING_PHONE } })
+    if (pairing.status === 200 && pairing.data.code) {
+      console.log(`PAIRING_CODE=${pairing.data.code}`)
+      console.log('Sampaikan kode ini hanya kepada pemilik nomornya (WhatsApp > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon saja).')
+    } else {
+      console.log(`Pairing code gagal (HTTP ${pairing.status}): ${pairing.data.error || ''} — lanjut mode QR.`)
+    }
   }
 
   const deadline = Date.now() + TIMEOUT_MS
