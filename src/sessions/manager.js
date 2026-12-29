@@ -161,7 +161,13 @@ async function pullHistory(sessionId, chatId, count = 50) {
 
 async function handleIncomingMessage(sessionId, msg) {
   const remoteJid = msg.key?.remoteJid
-  if (!remoteJid || remoteJid === 'status@broadcast' || msg.key?.fromMe) return
+  if (!remoteJid || remoteJid === 'status@broadcast') return
+  if (msg.key?.fromMe) {
+    // Pesan sendiri (dari HP pemilik) tetap disimpan sebagai riwayat +
+    // jangkar tarik history, tapi tanpa webhook/opt-out.
+    storeHistoryMessages(sessionId, [msg])
+    return
+  }
 
   const messageId = msg.key.id || uuidv4()
   const body = extractMessageBody(msg.message)
