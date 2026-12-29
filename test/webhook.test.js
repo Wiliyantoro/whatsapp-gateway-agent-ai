@@ -15,11 +15,22 @@ test('alamat privat terdeteksi', () => {
 })
 
 test('URL webhook privat dan non-https ditolak secara default', () => {
-  assert.throws(() => parseWebhookUrl('https://127.0.0.1/webhook'))
-  assert.throws(() => parseWebhookUrl('https://localhost/webhook'))
-  assert.throws(() => parseWebhookUrl('http://example.com/webhook'))
-  assert.throws(() => parseWebhookUrl('bukan-url'))
-  assert.equal(parseWebhookUrl('https://example.com/webhook').hostname, 'example.com')
+  // Uji perilaku default (flag mati) tanpa tergantung .env lokal
+  const config = require('../src/config')
+  const prevInsecure = config.allowInsecureWebhooks
+  const prevPrivate = config.allowPrivateWebhookUrls
+  config.allowInsecureWebhooks = false
+  config.allowPrivateWebhookUrls = false
+  try {
+    assert.throws(() => parseWebhookUrl('https://127.0.0.1/webhook'))
+    assert.throws(() => parseWebhookUrl('https://localhost/webhook'))
+    assert.throws(() => parseWebhookUrl('http://example.com/webhook'))
+    assert.throws(() => parseWebhookUrl('bukan-url'))
+    assert.equal(parseWebhookUrl('https://example.com/webhook').hostname, 'example.com')
+  } finally {
+    config.allowInsecureWebhooks = prevInsecure
+    config.allowPrivateWebhookUrls = prevPrivate
+  }
 })
 
 test('tanda tangan webhook valid dan anti-replay', () => {
