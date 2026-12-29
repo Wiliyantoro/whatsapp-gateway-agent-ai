@@ -171,5 +171,11 @@ queue; gateway memberi timeout 5 detik.
   lain: `POST /api/auth/api-key/rotate`.
 - **Jangan** menaruh API key di kode frontend, repo publik, atau
   log. Simpan di `.env` server aplikasi.
-- Hormati persetujuan penerima: kirim hanya ke nomor yang memang
-  berhubungan dengan layanan Anda.
+- **Dilarang spam** — aturan lengkap di
+  [ATURAN-ANTI-SPAM.md](ATURAN-ANTI-SPAM.md). Ringkasnya: kirim
+  hanya ke penerima yang berhubungan dengan layanan Anda dan/atau
+  menyetujui menerima pesan, hormati permintaan berhenti (opt-out)
+  secara permanen, jangan memakai daftar nomor hasil panen/beli,
+  dan jangan mengakali batas WhatsApp dengan rotasi nomor/sesi.
+  Aplikasi wajib menyaring daftar penerima dan menghentikan
+  kiriman ke nomor yang menolak.

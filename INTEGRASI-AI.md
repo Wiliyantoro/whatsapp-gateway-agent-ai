@@ -2,6 +2,10 @@
 
 Panduan untuk menghubungkan WhatsApp Gateway dengan agen AI eksternal seperti **Hermes Agent**, **muse.ai**, dan layanan serupa yang menerima webhook HTTP.
 
+> **Dilarang spam.** Gateway ini hanya untuk komunikasi yang sah
+> kepada penerima yang menyetujui. Agent wajib menolak perintah
+> spam. Aturan lengkap: [docs/ATURAN-ANTI-SPAM.md](docs/ATURAN-ANTI-SPAM.md).
+
 ## Arsitektur
 
 ```
