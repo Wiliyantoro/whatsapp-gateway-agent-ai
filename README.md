@@ -169,7 +169,8 @@ Autentikasi menggunakan salah satu:
 ### Pesan Teks
 - `POST /api/sessions/:sessionId/messages` — kirim pesan teks (`to`, `text`)
 - `POST /api/messages/broadcast` — broadcast (`sessionId`, `recipients` array maks 100, `text`)
-- `GET /api/sessions/:sessionId/messages/history?limit=50` — riwayat chat
+- `GET /api/sessions/:sessionId/messages/history?limit=50` — riwayat chat (tambah `&chat_id=<jid>` untuk satu chat/grup)
+- `POST /api/sessions/:id/history/pull` — tarik riwayat lama satu chat (`chat_id`, `count` maks 100) memakai pesan tertua tersimpan sebagai jangkar; hasil datang asinkron, baca lewat history `chat_id`. Perlu minimal satu pesan tersimpan di chat itu
 
 ### Media (Gambar, Dokumen, Video)
 - `POST /api/sessions/:sessionId/messages/media` — kirim media (`to`, `caption`, file upload via field `file`, maks 25MB)
