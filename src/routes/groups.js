@@ -138,4 +138,38 @@ router.delete('/:groupId/participants', authenticate, requireOwnedSession, (req,
   updateParticipants(req, res, 'remove')
 )
 
+// Promosi/demosi admin, keluar grup, link undangan, subjek/deskripsi.
+router.post('/:groupId/promote', authenticate, requireOwnedSession, (req, res) => updateParticipants(req, res, 'promote'))
+router.post('/:groupId/demote', authenticate, requireOwnedSession, (req, res) => updateParticipants(req, res, 'demote'))
+router.post('/:groupId/leave', authenticate, requireOwnedSession, async (req, res) => {
+  if (!isGroupJid(req.params.groupId)) return res.status(400).json({ error: 'ID grup tidak valid' })
+  const sock = requireSocket(req, res); if (!sock) return undefined
+  try { await sock.groupLeave(req.params.groupId); return res.json({ status: 'left' }) }
+  catch (err) { return res.status(500).json({ error: 'Gagal keluar grup' }) }
+})
+router.get('/:groupId/invite', authenticate, requireOwnedSession, async (req, res) => {
+  if (!isGroupJid(req.params.groupId)) return res.status(400).json({ error: 'ID grup tidak valid' })
+  const sock = requireSocket(req, res); if (!sock) return undefined
+  try {
+    const code = await sock.groupInviteCode(req.params.groupId)
+    return res.json({ invite_code: code, invite_url: `https://chat.whatsapp.com/${code}` })
+  } catch (err) { return res.status(500).json({ error: 'Gagal mengambil link undangan (perlu admin?)' }) }
+})
+router.post('/:groupId/subject', authenticate, requireOwnedSession, async (req, res) => {
+  if (!isGroupJid(req.params.groupId) || typeof req.body?.subject !== 'string' || !req.body.subject.trim()) {
+    return res.status(400).json({ error: 'subject wajib' })
+  }
+  const sock = requireSocket(req, res); if (!sock) return undefined
+  try { await sock.groupUpdateSubject(req.params.groupId, req.body.subject.trim()); return res.json({ status: 'ok' }) }
+  catch (err) { return res.status(500).json({ error: 'Gagal mengubah subjek grup' }) }
+})
+router.post('/:groupId/description', authenticate, requireOwnedSession, async (req, res) => {
+  if (!isGroupJid(req.params.groupId) || typeof req.body?.description !== 'string') {
+    return res.status(400).json({ error: 'description wajib' })
+  }
+  const sock = requireSocket(req, res); if (!sock) return undefined
+  try { await sock.groupUpdateDescription(req.params.groupId, req.body.description); return res.json({ status: 'ok' }) }
+  catch (err) { return res.status(500).json({ error: 'Gagal mengubah deskripsi grup' }) }
+})
+
 module.exports = router

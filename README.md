@@ -332,3 +332,27 @@ WhatsApp Web (Baileys) adalah pendekatan non-resmi dan bisa melanggar [Terms of 
 - Sesi yang sebelumnya terhubung disambungkan ulang otomatis saat server start.
 - Nomor tujuan boleh format lokal (`0812...`), internasional (`+62...`), JID penuh, atau JID grup (`...@g.us`) untuk kirim pesan/media.
 - Sesikan `JWT_SECRET` dan `WEBHOOK_SECRET` di `.env` untuk keamanan.
+## Fitur Lengkap v2.0.0
+
+- **Media masuk**: foto/video/audio/dokumen/stiker yang masuk diunduh ke
+  `uploads/incoming/<sessionId>/`, webhook membawa `message.media`
+  (type, mime, file_name, path, size), riwayat menyimpan kolom media.
+- **Status pesan**: webhook `type` bisa `message`, `status`, `receipt`
+  (dibaca), `reaction`, `edit`, `delete`.
+- **Mode balas agent**: `GET/POST /api/sessions/:id/reply-mode`
+  (`observe` menolak balasan, `draft` menunggu persetujuan, `auto`
+  langsung kirim). Balas lewat `POST /api/sessions/:id/reply`;
+  draf di `GET /drafts`, setujui `POST /drafts/:id/approve`, tolak
+  `POST /drafts/:id/reject`.
+- **Interaksi**: `POST /typing`, `/read`, `/react`, `/edit`,
+  `/delete-message`, `/quote` di bawah `/api/sessions/:id/`.
+- **Grup lengkap**: buat, daftar, info, tambah/hapus participant,
+  `promote`, `demote`, `leave`, `GET /invite`, `subject`, `description`.
+- **API key per aplikasi**: `POST/GET/DELETE /api/auth/app-keys`
+  dengan scope `read`/`send`/`admin`, bisa dicabut satu-satu.
+- **Kirim terjadwal**: `POST/GET/DELETE /api/sessions/:id/schedule`
+  (`to`, `text`, `send_at` epoch ms); worker mengirim lewat pagar anti-ban.
+- **Halaman QR**: buka `/qr`, isi API key + session id.
+- **Backup/restore**: `node scripts/backup.js` dan
+  `node scripts/backup.js restore backups/<timestamp>`
+  (berisi kredensial sesi, jaga seperti rahasia).

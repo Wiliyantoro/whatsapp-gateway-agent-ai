@@ -15,6 +15,7 @@ const groupRoutes = require('./routes/groups')
 const webhookRoutes = require('./routes/webhooks')
 const contactRoutes = require('./routes/contacts')
 const policyRoutes = require('./routes/policy')
+const agentRoutes = require('./routes/agent')
 
 const app = express()
 
@@ -82,6 +83,53 @@ app.use('/api/sessions/:sessionId/contacts', contactRoutes)
 app.use('/api/sessions/:sessionId/messages', mediaRoutes)
 app.use('/api/sessions/:sessionId/groups', groupRoutes)
 app.use('/api/sessions/:sessionId', policyRoutes)
+app.use('/api/sessions/:sessionId', agentRoutes)
+
+// Halaman QR sederhana: masukkan API key + session id, QR diperbarui otomatis.
+app.get('/qr', (req, res) => {
+  res.type('html').send(`<!doctype html><html lang="id"><head><meta charset="utf-8">
+<title>Scan QR WhatsApp Gateway</title></head><body style="font-family:sans-serif;text-align:center">
+<h2>Scan QR WhatsApp Gateway</h2>
+<p>API key dan session id hanya dipakai di browser ini.</p>
+<input id="key" placeholder="API key" size="40"><br><br>
+<input id="sid" placeholder="Session ID" size="40"><br><br>
+<button onclick="mulai()">Tampilkan QR</button>
+<p id="status"></p><img id="qr" style="max-width:320px">
+<script>
+async function mulai(){
+  const key=document.getElementById('key').value, sid=document.getElementById('sid').value;
+  const h={Authorization:'ApiKey '+key};
+  await fetch('/api/sessions/'+sid+'/connect',{method:'POST',headers:h});
+  const timer=setInterval(async()=>{
+    const r=await fetch('/api/sessions/'+sid+'/qr',{headers:h}); const d=await r.json();
+    document.getElementById('status').textContent='Status: '+(d.status||r.status);
+    if(d.qr) document.getElementById('qr').src=d.qr;
+    if(d.status==='connected'){clearInterval(timer);document.getElementById('qr').remove();}
+  },2000);
+}
+</script></body></html>`)
+})
+
+// Worker kirim terjadwal (tiap 30 detik, tetap lewat pagar anti-ban).
+setInterval(async () => {
+  try {
+    const due = db.all("SELECT * FROM scheduled_messages WHERE status = 'pending' AND send_at <= ? LIMIT 20", [Date.now()])
+    const { guardedSend } = require('./sessions/send-policy')
+    const { getSocket } = require('./sessions/manager')
+    for (const item of due) {
+      try {
+        await guardedSend(item.session_id, item.to_jid, 'text', null, async () => {
+          const sock = getSocket(item.session_id)
+          if (!sock) throw new Error('Sesi belum terhubung')
+          return sock.sendMessage(item.to_jid, { text: item.body })
+        })
+        db.run("UPDATE scheduled_messages SET status = 'sent', sent_at = ? WHERE id = ?", [Date.now(), item.id])
+      } catch (err) {
+        db.run("UPDATE scheduled_messages SET status = 'failed', error = ? WHERE id = ?", [err.message, item.id])
+      }
+    }
+  } catch (err) { /* db belum siap */ }
+}, 30000).unref?.()
 
 // 404 + error handler JSON terpusat (termasuk body JSON rusak / terlalu besar)
 app.use((req, res) => {
