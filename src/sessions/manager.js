@@ -120,7 +120,8 @@ function storeHistoryMessages(sessionId, messages) {
     const isGroup = remoteJid.endsWith('@g.us')
     const participant = msg.key.participant || msg.participant || msg.key.participantAlt || null
     const from = msg.key.fromMe ? 'me' : isGroup ? participant || remoteJid : remoteJid
-    const senderName = msg.pushName || null
+    const contact = db.get('SELECT name FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, participant || from])
+    const senderName = msg.pushName || contact?.name || null
     const existing = db.get('SELECT id, from_jid, sender_name FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
     if (existing) {
       // Lengkapi pengirim baris lama yang belum punya nama/participant.
