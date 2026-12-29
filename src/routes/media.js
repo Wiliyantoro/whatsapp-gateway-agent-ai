@@ -9,6 +9,7 @@ const { v4: uuidv4 } = require('uuid')
 const { authenticate } = require('../middleware/auth')
 const { requireOwnedSession } = require('../middleware/session')
 const { sendMediaMessage } = require('../sessions/manager')
+const { guardedSend, PolicyError } = require('../sessions/send-policy')
 const { normalizeJid } = require('../utils/jid')
 
 // Folder upload di root repo (dua level di atas src/routes/).
@@ -97,8 +98,13 @@ router.post('/media', authenticate, requireOwnedSession, uploadSingleFile, async
   }
 
   try {
-    const response = await sendMediaMessage(sessionId, jid, req.file.path, req.file.mimetype, caption)
-    const messageId = response.key.id
+    const key = req.get('Idempotency-Key') || req.body.idempotency_key
+    const result = await guardedSend(
+      sessionId, jid, 'media',
+      typeof key === 'string' && key.length > 0 && key.length <= 128 ? key : null,
+      () => sendMediaMessage(sessionId, jid, req.file.path, req.file.mimetype, caption)
+    )
+    const messageId = result.id
     try {
       db.run(
       `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
@@ -118,6 +124,7 @@ router.post('/media', authenticate, requireOwnedSession, uploadSingleFile, async
       status: 'terkirim',
     })
   } catch (err) {
+    if (err instanceof PolicyError) return res.status(err.status).json({ error: err.message, code: err.code })
     return res.status(500).json({ error: 'Gagal mengirim media' })
   } finally {
     removeUploadedFile(req)

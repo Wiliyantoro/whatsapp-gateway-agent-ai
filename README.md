@@ -109,6 +109,15 @@ hanya pengirim yang cocok dengan `WA_OWNER_NUMBERS` yang ditandai
 pengirim lain dan tidak pernah membocorkan rahasia lewat WhatsApp.
 Aturan lengkap: [docs/KEAMANAN-PROMPT-INJECTION.md](docs/KEAMANAN-PROMPT-INJECTION.md).
 
+## Policy Anti-Ban + Send Queue
+
+Semua pengiriman (teks, broadcast, media) melewati antrean serial
+per sesi dengan jeda minimum + jitter, cap default 60/jam dan
+300/hari, daftar opt-out (balasan `STOP` otomatis opt-out), kill
+switch `WA_SEND_DISABLED`, dan idempotency lewat header
+`Idempotency-Key`. Status: `GET /api/sessions/:id/policy`.
+Detail: [docs/ATURAN-ANTI-SPAM.md](docs/ATURAN-ANTI-SPAM.md).
+
 ## Aturan Anti-Spam
 
 **Gateway ini dilarang dipakai untuk spam.** Kirim hanya kepada

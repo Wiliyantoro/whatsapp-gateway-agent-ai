@@ -2,10 +2,15 @@ const express = require('express')
 const router = express.Router({ mergeParams: true })
 const db = require('../db')
 const { v4: uuidv4 } = require('uuid')
-const config = require('../config')
 const { authenticate } = require('../middleware/auth')
 const { requireOwnedSession } = require('../middleware/session')
 const { sendMessage } = require('../sessions/manager')
+const { guardedSend, PolicyError } = require('../sessions/send-policy')
+
+function idempotencyKey(req) {
+  const key = req.get('Idempotency-Key') || req.body?.idempotency_key
+  return typeof key === 'string' && key.length > 0 && key.length <= 128 ? key : null
+}
 const { normalizeJid } = require('../utils/jid')
 
 const MAX_TEXT_LENGTH = 4096
@@ -30,8 +35,6 @@ function saveOutgoing(sessionId, jid, text, messageId) {
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
 // Dipasang di: /api/sessions/:sessionId/messages
 router.post('/', authenticate, requireOwnedSession, async (req, res) => {
   const { sessionId } = req.params
@@ -43,11 +46,13 @@ router.post('/', authenticate, requireOwnedSession, async (req, res) => {
   if (!jid) return res.status(400).json({ error: 'Field "to" bukan nomor/JID WhatsApp yang valid' })
 
   try {
-    const response = await sendMessage(sessionId, jid, { text })
-    const messageId = response.key.id
-    saveOutgoing(sessionId, jid, text, messageId)
-    return res.json({ id: messageId, to: jid, status: 'terkirim' })
+    const result = await guardedSend(sessionId, jid, 'text', idempotencyKey(req), () =>
+      sendMessage(sessionId, jid, { text })
+    )
+    if (!result.duplicate) saveOutgoing(sessionId, jid, text, result.id)
+    return res.json({ id: result.id, to: jid, status: 'terkirim', ...(result.duplicate ? { duplicate: true } : {}) })
   } catch (err) {
+    if (err instanceof PolicyError) return res.status(err.status).json({ error: err.message, code: err.code })
     return res.status(500).json({ error: 'Gagal mengirim pesan' })
   }
 })
@@ -88,15 +93,14 @@ router.post('/broadcast', authenticate, async (req, res) => {
       continue
     }
     try {
-      const response = await sendMessage(sessionId, jid, { text })
-      saveOutgoing(sessionId, jid, text, response.key.id)
-      results.push({ to: jid, id: response.key.id, status: 'terkirim' })
+      // Antrean serial + jeda + cap + opt-out ditegakkan send-policy.
+      const result = await guardedSend(sessionId, jid, 'broadcast', null, () =>
+        sendMessage(sessionId, jid, { text })
+      )
+      saveOutgoing(sessionId, jid, text, result.id)
+      results.push({ to: jid, id: result.id, status: 'terkirim' })
     } catch (err) {
-      results.push({ to: jid, status: 'gagal', error: 'Gagal mengirim' })
-    }
-    // Jeda antar kiriman agar tidak terlihat seperti spam oleh WhatsApp.
-    if (i < recipients.length - 1 && config.broadcastDelayMs > 0) {
-      await sleep(config.broadcastDelayMs)
+      results.push({ to: jid, status: 'gagal', error: err instanceof PolicyError ? err.message : 'Gagal mengirim' })
     }
   }
 

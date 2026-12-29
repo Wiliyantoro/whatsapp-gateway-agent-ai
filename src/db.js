@@ -74,6 +74,26 @@ async function init() {
       timestamp INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS send_log (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      to_jid TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('terkirim', 'gagal')),
+      message_id TEXT,
+      idempotency_key TEXT,
+      error TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS opt_outs (
+      session_id TEXT NOT NULL,
+      jid TEXT NOT NULL,
+      reason TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (session_id, jid)
+    );
+
     CREATE TABLE IF NOT EXISTS contacts (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL,
@@ -92,6 +112,8 @@ async function init() {
     'CREATE INDEX IF NOT EXISTS idx_contacts_session ON contacts(session_id)',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_session_jid ON contacts(session_id, jid)',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_session_msg ON messages(session_id, message_id)',
+    'CREATE INDEX IF NOT EXISTS idx_send_log_session_time ON send_log(session_id, created_at)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_send_log_idempotency ON send_log(session_id, idempotency_key) WHERE idempotency_key IS NOT NULL AND status = \'terkirim\'',
   ]
   for (const sql of indexes) {
     try {
