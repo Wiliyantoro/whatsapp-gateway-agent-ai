@@ -22,12 +22,14 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  downloadMediaMessage,
 } = require('@whiskeysockets/baileys')
 const db = require('../db')
 const { deliverWebhook } = require('../utils/webhook')
 const config = require('../config')
 const { parseOwnerJids, trustFields } = require('../utils/trust')
 const { isOptOutMessage } = require('../utils/policy')
+const { extractMediaInfo, mediaExtension } = require('../utils/media')
 
 const ownerJids = parseOwnerJids(config.ownerNumbers)
 
@@ -169,6 +171,34 @@ async function pullHistory(sessionId, chatId, count = 50) {
   return { request_id: requestId, anchor_message_id: anchor.message_id, anchor_timestamp: anchor.timestamp }
 }
 
+async function emitWebhook(sessionId, payload) {
+  emitter.emit(payload.type || 'message', sessionId, payload)
+  const session = db.get('SELECT webhook_url FROM sessions WHERE id = ?', [sessionId])
+  if (session?.webhook_url) {
+    try {
+      const response = await deliverWebhook(session.webhook_url, payload)
+      if (!response.ok) console.warn(`[webhook] sesi ${sessionId}: agen membalas HTTP ${response.status}`)
+    } catch (err) {
+      console.error(`[webhook] sesi ${sessionId}: gagal mengirim:`, err.message)
+    }
+  }
+}
+
+async function downloadIncomingMedia(sessionId, msg, info) {
+  try {
+    const buffer = await downloadMediaMessage(msg, 'buffer', {})
+    const dir = path.join(__dirname, '../../uploads/incoming', sessionId)
+    fs.mkdirSync(dir, { recursive: true })
+    const fileName = `${msg.key.id}.${mediaExtension(info)}`
+    const filePath = path.join(dir, fileName)
+    fs.writeFileSync(filePath, buffer, { mode: 0o600 })
+    return { ...info, path: `uploads/incoming/${sessionId}/${fileName}`, size: buffer.length }
+  } catch (err) {
+    console.error('[media] gagal mengunduh media masuk:', err.message)
+    return { ...info, path: null, error: err.message }
+  }
+}
+
 async function handleIncomingMessage(sessionId, msg) {
   const remoteJid = msg.key?.remoteJid
   if (!remoteJid || remoteJid === 'status@broadcast') return
@@ -180,6 +210,7 @@ async function handleIncomingMessage(sessionId, msg) {
   }
 
   const messageId = msg.key.id || uuidv4()
+  const mediaInfo = extractMediaInfo(msg.message)
   const body = extractMessageBody(msg.message)
   const timestamp = messageTimestampMs(msg.messageTimestamp)
   const isGroup = remoteJid.endsWith('@g.us')
@@ -211,10 +242,12 @@ async function handleIncomingMessage(sessionId, msg) {
   const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
   if (existing) return
 
+  const media = mediaInfo ? await downloadIncomingMedia(sessionId, msg, mediaInfo) : null
   db.run(
-    `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, sender_name, timestamp)
-     VALUES (?, ?, 'in', ?, ?, ?, ?, ?, ?)`,
-    [uuidv4(), sessionId, from, remoteJid, body, messageId, msg.pushName || null, timestamp]
+    `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, sender_name, media_type, media_path, media_mime, media_name, timestamp)
+     VALUES (?, ?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uuidv4(), sessionId, from, remoteJid, body, messageId, msg.pushName || null,
+     media?.type || null, media?.path || null, media?.mime || null, media?.file_name || null, timestamp]
   )
 
   const payload = {
@@ -233,22 +266,11 @@ async function handleIncomingMessage(sessionId, msg) {
       body,
       timestamp,
       opted_out: optedOut,
+      media,
       ...trust,
     },
   }
-  emitter.emit('message', sessionId, payload)
-
-  const session = db.get('SELECT webhook_url FROM sessions WHERE id = ?', [sessionId])
-  if (session?.webhook_url) {
-    try {
-      const response = await deliverWebhook(session.webhook_url, payload)
-      if (!response.ok) {
-        console.warn(`[webhook] sesi ${sessionId}: agen membalas HTTP ${response.status}`)
-      }
-    } catch (err) {
-      console.error(`[webhook] sesi ${sessionId}: gagal mengirim:`, err.message)
-    }
-  }
+  await emitWebhook(sessionId, payload)
 }
 
 function upsertContacts(sessionId, contacts) {
@@ -360,7 +382,39 @@ async function createSession(sessionId) {
     }
   })
 
-  sock.ev.on('messaging-history.set', ({ messages }) => {
+  sock.ev.on('messages.update', async (updates) => {
+    for (const u of updates || []) {
+      const proto = u.update?.message?.protocolMessage
+      const type = proto?.type === 14 ? 'edit' : proto?.type === 0 ? 'delete' : 'status'
+      await emitWebhook(sessionId, {
+        session_id: sessionId, type,
+        message: { id: u.key?.id, chat: u.key?.remoteJid, from_me: !!u.key?.fromMe,
+          status: u.update?.status ?? null,
+          body: proto?.editedMessage ? extractMessageBody(proto.editedMessage) : undefined },
+      }).catch(() => {})
+    }
+  })
+  sock.ev.on('message-receipt.update', async (receipts) => {
+    for (const r of receipts || []) {
+      await emitWebhook(sessionId, {
+        session_id: sessionId, type: 'receipt',
+        message: { id: r.key?.id, chat: r.key?.remoteJid, user: r.userJid || null,
+          read_at: r.receipt?.readTimestamp || null, played_at: r.receipt?.playedTimestamp || null },
+      }).catch(() => {})
+    }
+  })
+  sock.ev.on('messages.reaction', async (reactions) => {
+    for (const r of reactions || []) {
+      await emitWebhook(sessionId, {
+        session_id: sessionId, type: 'reaction',
+        message: { id: r.key?.id, chat: r.key?.remoteJid, reaction: r.reaction?.text || '',
+          from: r.reaction?.key?.participant || r.reaction?.key?.remoteJid || null },
+      }).catch(() => {})
+    }
+  })
+
+  sock.ev.on('messaging-history.set', ({ messages, contacts }) => {
+    try { upsertContacts(sessionId, contacts) } catch (e) { /* abaikan */ }
     try {
       const stored = storeHistoryMessages(sessionId, messages)
       if (stored) console.log(`[history] sesi ${sessionId}: ${stored} pesan riwayat tersimpan`)

@@ -109,4 +109,26 @@ router.post('/api-key/rotate', authenticate, (req, res) => {
   })
 })
 
+// API key per aplikasi: scope read/send/admin, bisa dicabut satu-satu.
+router.post('/app-keys', authenticate, (req, res) => {
+  const name = req.body?.name
+  const scopes = Array.isArray(req.body?.scopes) ? req.body.scopes.filter((x) => ['read', 'send', 'admin'].includes(x)) : ['read']
+  if (typeof name !== 'string' || !name.trim() || scopes.length === 0) {
+    return res.status(400).json({ error: 'name dan scopes (read/send/admin) wajib valid' })
+  }
+  const { v4: uuidv4 } = require('uuid')
+  const apiKey = generateApiKey()
+  const id = uuidv4()
+  db.run('INSERT INTO app_keys (id, user_id, name, key_hash, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, req.user.id, name.trim(), hashApiKey(apiKey), scopes.join(','), Date.now()])
+  return res.status(201).json({ id, name: name.trim(), scopes, api_key: apiKey,
+    message: 'Simpan API key ini, tidak akan ditampilkan kembali.' })
+})
+router.get('/app-keys', authenticate, (req, res) =>
+  res.json(db.all('SELECT id, name, scopes, created_at, revoked_at FROM app_keys WHERE user_id = ?', [req.user.id])))
+router.delete('/app-keys/:id', authenticate, (req, res) => {
+  db.run('UPDATE app_keys SET revoked_at = ? WHERE id = ? AND user_id = ?', [Date.now(), req.params.id, req.user.id])
+  return res.json({ status: 'revoked' })
+})
+
 module.exports = router

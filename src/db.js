@@ -72,6 +72,10 @@ async function init() {
       body TEXT,
       message_id TEXT,
       sender_name TEXT,
+      media_type TEXT,
+      media_path TEXT,
+      media_mime TEXT,
+      media_name TEXT,
       timestamp INTEGER NOT NULL
     );
 
@@ -124,10 +128,24 @@ async function init() {
     }
   }
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS reply_modes (session_id TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'observe');
+    CREATE TABLE IF NOT EXISTS drafts (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, to_jid TEXT NOT NULL, body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, decided_at INTEGER);
+    CREATE TABLE IF NOT EXISTS app_keys (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, key_hash TEXT UNIQUE NOT NULL,
+      scopes TEXT NOT NULL DEFAULT 'read', created_at INTEGER NOT NULL, revoked_at INTEGER);
+    CREATE TABLE IF NOT EXISTS scheduled_messages (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, to_jid TEXT NOT NULL, body TEXT NOT NULL,
+      send_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, sent_at INTEGER, error TEXT);
+  `)
   // Migrasi ringan untuk database lama.
   try {
     const cols = db.exec('PRAGMA table_info(messages)')[0]?.values.map((r) => r[1]) || []
-    if (!cols.includes('sender_name')) db.run('ALTER TABLE messages ADD COLUMN sender_name TEXT')
+    for (const col of ['sender_name', 'media_type', 'media_path', 'media_mime', 'media_name']) {
+      if (!cols.includes(col)) db.run(`ALTER TABLE messages ADD COLUMN ${col} TEXT`)
+    }
   } catch (err) {
     console.warn('[db] migrasi sender_name dilewati:', err.message)
   }

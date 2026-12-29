@@ -39,7 +39,19 @@ function authenticate(req, res, next) {
       }
     }
     if (!user) {
-      return res.status(401).json({ error: 'API Key tidak valid' })
+      // API key per aplikasi (scope read/send/admin, bisa dicabut).
+      const appKey = db.get(
+        `SELECT a.scopes, u.id, u.username FROM app_keys a JOIN users u ON u.id = a.user_id
+         WHERE a.key_hash = ? AND a.revoked_at IS NULL`, [hashed])
+      if (!appKey) return res.status(401).json({ error: 'API Key tidak valid' })
+      const scopes = String(appKey.scopes || 'read').split(',')
+      const isWrite = req.method !== 'GET'
+      const isSend = /\/messages(\/|$)|\/broadcast|\/reply/.test(req.path)
+      if (!scopes.includes('admin') && isWrite && !(isSend && scopes.includes('send'))) {
+        return res.status(403).json({ error: 'API key aplikasi ini tidak punya scope untuk aksi itu' })
+      }
+      req.user = { id: appKey.id, username: appKey.username, authType: 'appKey', scopes }
+      return next()
     }
     req.user = { id: user.id, username: user.username, authType: 'apiKey' }
     return next()

@@ -1,0 +1,10 @@
+const { test } = require('node:test')
+const assert = require('node:assert')
+const { extractMediaInfo, mediaExtension } = require('../src/utils/media')
+test('media masuk terdeteksi', () => {
+  const info = extractMediaInfo({ imageMessage: { mimetype: 'image/jpeg', caption: 'surat' } })
+  assert.equal(info.type, 'image'); assert.equal(info.caption, 'surat')
+  assert.equal(mediaExtension(info), 'jpg')
+  assert.equal(extractMediaInfo({ conversation: 'halo' }), null)
+  assert.equal(extractMediaInfo({ documentMessage: { fileName: 'a.pdf', mimetype: 'application/pdf' } }).type, 'document')
+})
