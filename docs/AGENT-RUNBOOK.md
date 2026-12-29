@@ -191,3 +191,13 @@ Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon saja.
   scope terkecil yang cukup.
 - **Halaman QR**: `/qr` untuk scan manual; **backup**:
   `node scripts/backup.js` (berisi kredensial sesi, jaga rahasia).
+
+
+## Referensi cepat
+
+- Panduan pengguna: `docs/PANDUAN-PENGGUNA.md`
+- Skill agent: `skills/whatsapp-gateway/SKILL.md`
+- Dashboard: `GET /dashboard`; metrik: `GET /api/sessions/:id/metrics`
+- Webhook gagal terkirim diantrekan dan di-retry otomatis (backoff,
+  maks 8 percobaan); periksa `webhook_queue` di metrik.
+- Sesi putus memicu webhook `session.disconnected`.
