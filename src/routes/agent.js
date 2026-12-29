@@ -107,7 +107,8 @@ function sockOr400(req, res) {
 }
 router.post('/typing', authenticate, requireOwnedSession, async (req, res) => {
   const sock = sockOr400(req, res); if (!sock) return undefined
-  const jid = normalizeJid(req.body?.to) || req.body?.to
+  const jid = normalizeJid(req.body?.to) || (/@(g\.us|lid)$/.test(req.body?.to || '') ? req.body.to : null)
+  if (!jid) return res.status(400).json({ error: 'Field "to" wajib valid' })
   await sock.sendPresenceUpdate(req.body?.state === 'paused' ? 'paused' : 'composing', jid)
   return res.json({ status: 'ok' })
 })
