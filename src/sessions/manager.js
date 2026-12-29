@@ -106,6 +106,59 @@ function messageTimestampMs(value) {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now()
 }
 
+/**
+ * Simpan pesan dari sinkronisasi riwayat (messaging-history.set) tanpa
+ * webhook/opt-out: ini pesan lama, bukan pesan baru. Duplikat dilewati.
+ */
+function storeHistoryMessages(sessionId, messages) {
+  let stored = 0
+  for (const msg of messages || []) {
+    const remoteJid = msg.key?.remoteJid
+    if (!remoteJid || remoteJid === 'status@broadcast') continue
+    const messageId = msg.key.id
+    if (!messageId) continue
+    const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
+    if (existing) continue
+    const isGroup = remoteJid.endsWith('@g.us')
+    const from = msg.key.fromMe ? 'me' : isGroup ? msg.key.participant || remoteJid : remoteJid
+    db.run(
+      `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [uuidv4(), sessionId, msg.key.fromMe ? 'out' : 'in', from, remoteJid,
+       extractMessageBody(msg.message), messageId, messageTimestampMs(msg.messageTimestamp)]
+    )
+    stored += 1
+  }
+  return stored
+}
+
+/**
+ * Tarik riwayat lebih lama untuk satu chat memakai pesan tertua yang
+ * sudah tersimpan sebagai jangkar. Hasilnya datang asinkron lewat event
+ * messaging-history.set lalu tersimpan; baca lewat GET history?chat_id=.
+ */
+async function pullHistory(sessionId, chatId, count = 50) {
+  const anchor = db.get(
+    `SELECT message_id, direction, timestamp, from_jid FROM messages
+     WHERE session_id = ? AND to_jid = ? ORDER BY timestamp ASC LIMIT 1`,
+    [sessionId, chatId]
+  )
+  if (!anchor) {
+    const err = new Error('Belum ada pesan tersimpan di chat ini sebagai jangkar; tunggu satu pesan baru masuk dulu')
+    err.code = 'no_anchor'
+    throw err
+  }
+  const key = {
+    remoteJid: chatId,
+    id: anchor.message_id,
+    fromMe: anchor.direction === 'out',
+    ...(chatId.endsWith('@g.us') && anchor.direction === 'in' ? { participant: anchor.from_jid } : {}),
+  }
+  const sock = requireSocket(sessionId)
+  const requestId = await sock.fetchMessageHistory(count, key, Math.floor(anchor.timestamp / 1000))
+  return { request_id: requestId, anchor_message_id: anchor.message_id, anchor_timestamp: anchor.timestamp }
+}
+
 async function handleIncomingMessage(sessionId, msg) {
   const remoteJid = msg.key?.remoteJid
   if (!remoteJid || remoteJid === 'status@broadcast' || msg.key?.fromMe) return
@@ -291,6 +344,15 @@ async function createSession(sessionId) {
     }
   })
 
+  sock.ev.on('messaging-history.set', ({ messages }) => {
+    try {
+      const stored = storeHistoryMessages(sessionId, messages)
+      if (stored) console.log(`[history] sesi ${sessionId}: ${stored} pesan riwayat tersimpan`)
+    } catch (err) {
+      console.error('[history] gagal menyimpan riwayat:', err.message)
+    }
+  })
+
   sock.ev.on('contacts.upsert', (contacts) => {
     try {
       upsertContacts(sessionId, contacts)
@@ -404,4 +466,6 @@ module.exports = {
   getSocket,
   sendMessage,
   sendMediaMessage,
+  pullHistory,
+  storeHistoryMessages,
 }

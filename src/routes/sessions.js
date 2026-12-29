@@ -4,7 +4,7 @@ const db = require('../db')
 const { v4: uuidv4 } = require('uuid')
 const { authenticate } = require('../middleware/auth')
 const { requireOwnedSession } = require('../middleware/session')
-const { getOrCreateSession, removeSession, deleteSession, getSocket } = require('../sessions/manager')
+const { getOrCreateSession, removeSession, deleteSession, getSocket, pullHistory } = require('../sessions/manager')
 const { normalizeJid } = require('../utils/jid')
 
 router.post('/', authenticate, (req, res) => {
@@ -58,6 +58,24 @@ router.post('/:id/pairing-code', authenticate, requireOwnedSession, async (req, 
     return res.json({ code, cara: 'WhatsApp > Setelan > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon saja, lalu masukkan kode ini' })
   } catch (err) {
     return res.status(500).json({ error: 'Gagal meminta pairing code: ' + (err?.message || 'unknown') })
+  }
+})
+
+// Tarik riwayat lama satu chat (grup/pribadi) memakai pesan tertua
+// tersimpan sebagai jangkar. Hasil datang asinkron dan tersimpan;
+// baca lewat GET /api/sessions/:id/messages/history?chat_id=...
+router.post('/:id/history/pull', authenticate, requireOwnedSession, async (req, res) => {
+  const chatId = req.body?.chat_id
+  if (typeof chatId !== 'string' || !/^[^@\s]+@(g\.us|s\.whatsapp\.net|lid)$/.test(chatId)) {
+    return res.status(400).json({ error: 'Field "chat_id" harus JID grup/pribadi yang valid' })
+  }
+  const count = Math.min(Math.max(parseInt(req.body?.count, 10) || 50, 1), 100)
+  try {
+    const result = await pullHistory(req.params.id, chatId, count)
+    return res.json({ status: 'diminta', count, ...result, catatan: 'Pesan lama datang asinkron; cek GET history?chat_id= beberapa detik lagi' })
+  } catch (err) {
+    if (err.code === 'no_anchor') return res.status(409).json({ error: err.message, code: err.code })
+    return res.status(500).json({ error: 'Gagal menarik riwayat: ' + (err?.message || 'unknown') })
   }
 })
 

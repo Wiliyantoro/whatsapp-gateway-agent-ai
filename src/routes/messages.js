@@ -61,10 +61,16 @@ router.get('/history', authenticate, requireOwnedSession, (req, res) => {
   const { sessionId } = req.params
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100)
   const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0)
-  const history = db.all(
-    'SELECT * FROM messages WHERE session_id = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?',
-    [sessionId, limit, offset]
-  )
+  const chatId = typeof req.query.chat_id === 'string' ? req.query.chat_id : null
+  const history = chatId
+    ? db.all(
+        'SELECT * FROM messages WHERE session_id = ? AND to_jid = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?',
+        [sessionId, chatId, limit, offset]
+      )
+    : db.all(
+        'SELECT * FROM messages WHERE session_id = ? ORDER BY timestamp DESC LIMIT ? OFFSET ?',
+        [sessionId, limit, offset]
+      )
   return res.json(history)
 })
 
