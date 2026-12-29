@@ -16,6 +16,9 @@ yarn-error.log*
 /database.sqlite.tmp-*
 /sessions/
 /uploads/
+# State + QR helper agent (berisi API key / kunci masuk akun)
+/.agent-state.json
+/qr.png
 
 # Logs
 gateway.log

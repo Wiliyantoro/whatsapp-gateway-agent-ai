@@ -99,6 +99,16 @@ Karena `require.main === module`, server **tidak akan otomatis jalan** saat file
 
 > ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **wajib minimal 32 karakter, berbeda satu sama lain, dan tidak boleh nilai default** (`ganti-...`). Server menolak start bila tidak terpenuhi.
 
+## Dijalankan oleh Agent AI
+
+Gateway ini dirancang untuk dijalankan agent AI (Hermes, Muse, dll)
+atas nama pemiliknya: agent yang menjalankan server, membuat sesi,
+dan menunjukkan QR code kepada pemilik untuk di-scan sekali, lalu
+agent memakai REST API + webhook untuk kirim/terima pesan.
+Panduan lengkap untuk agent ada di
+[docs/AGENT-RUNBOOK.md](docs/AGENT-RUNBOOK.md), dan helper
+koneksinya di `scripts/agent-connect.js` (`npm run agent:connect`).
+
 ## Endpoint (semua membutuhkan autentikasi kecuali auth & health)
 
 ### Autentikasi
