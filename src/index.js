@@ -4,7 +4,7 @@ const cors = require('cors')
 const morgan = require('morgan')
 const rateLimit = require('express-rate-limit')
 const db = require('./db')
-const { emitter } = require('./sessions/manager')
+const { emitter, restoreSessions, closeAllSessions } = require('./sessions/manager')
 const config = require('./config')
 
 const authRoutes = require('./routes/auth')
@@ -18,28 +18,32 @@ const contactRoutes = require('./routes/contacts')
 const app = express()
 
 // --- Validasi environment wajib (keamanan) ---
-const requiredEnv = ['jwtSecret', 'webhookSecret']
-const missing = requiredEnv.filter((k) => !config[k] || config[k].startsWith('ganti-'))
-if (missing.length > 0) {
-  throw new Error(
-    `Environment variable wajib diisi dan tidak boleh menggunakan default: ${missing.join(', ')}. Edit .env terlebih dahulu.`
-  )
+for (const key of ['jwtSecret', 'webhookSecret']) {
+  if (!config[key] || config[key].startsWith('ganti-') || config[key].length < 32) {
+    throw new Error(
+      `${key === 'jwtSecret' ? 'JWT_SECRET' : 'WEBHOOK_SECRET'} wajib diisi minimal 32 karakter dan tidak boleh menggunakan default. Edit .env terlebih dahulu.`
+    )
+  }
+}
+if (config.jwtSecret === config.webhookSecret) {
+  throw new Error('JWT_SECRET dan WEBHOOK_SECRET harus berbeda. Edit .env terlebih dahulu.')
+}
+
+if (config.trustProxy) {
+  app.set('trust proxy', 1)
 }
 
 // --- Security middleware ---
 app.use(helmet())
 app.use(
-  helmet.crossOriginResourcePolicy({ policy: 'cross-origin' })
-)
-app.use(
   cors({
     origin: config.corsOrigin,
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     maxAge: 86400,
   })
 )
-app.use(morgan('dev'))
+app.use(morgan(config.nodeEnv === 'production' ? 'combined' : 'dev'))
 app.use(express.json({ limit: '64kb' }))
 
 // Rate limiter umum
@@ -77,6 +81,22 @@ app.use('/api/sessions/:sessionId/contacts', contactRoutes)
 app.use('/api/sessions/:sessionId/messages', mediaRoutes)
 app.use('/api/sessions/:sessionId/groups', groupRoutes)
 
+// 404 + error handler JSON terpusat (termasuk body JSON rusak / terlalu besar)
+app.use((req, res) => {
+  res.status(404).json({ error: 'Endpoint tidak ditemukan' })
+})
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500
+  if (status >= 500) {
+    console.error('[error]', err.message)
+  }
+  res.status(status).json({
+    error: status >= 500 ? 'Terjadi kesalahan pada server' : 'Permintaan tidak valid',
+  })
+})
+
 // --- Webhook listener: terima pesan masuk dari Baileys, simpan & kirim ke agen AI ---
 emitter.on('message', async (sessionId, message) => {
   // Pesan sudah disimpan dan dikirim via webhook di sessions/manager.js
@@ -91,21 +111,32 @@ process.on('unhandledRejection', (err) => {
 let server = null
 
 async function start() {
+  if (server) return server
   await db.init()
+  // Sambungkan ulang sesi WhatsApp yang sebelumnya terhubung.
+  restoreSessions().catch((err) => console.error('[sessions] pemulihan sesi gagal:', err.message))
   // Bind ke localhost secara default agar tidak ter-exposed ke jaringan publik
-  const host = process.env.HOST || '127.0.0.1'
+  const host = config.host
   const port = config.port
-  server = app.listen(port, host, () => {
-    console.log(`WhatsApp Gateway (tool mode) berjalan di http://${host}:${port}`)
+  server = await new Promise((resolve, reject) => {
+    const instance = app.listen(port, host, () => {
+      console.log(`WhatsApp Gateway berjalan di http://${host}:${port}`)
+      resolve(instance)
+    })
+    instance.once('error', (err) => {
+      server = null
+      reject(err)
+    })
   })
   return server
 }
 
-function stop() {
-  if (server) {
-    server.close()
-    server = null
-  }
+async function stop() {
+  closeAllSessions()
+  if (!server) return
+  const instance = server
+  server = null
+  await new Promise((resolve) => instance.close(() => resolve()))
 }
 
 // Saat dieksekusi langsung (node src/index.js), jalankan server

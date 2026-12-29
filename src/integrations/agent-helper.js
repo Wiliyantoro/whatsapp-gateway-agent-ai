@@ -1,23 +1,43 @@
-const fetch = require('node-fetch') // built-in di Node 18+, gunakan require jika perlu
-const crypto = require('crypto')
-const path = require('path')
-const fs = require('fs')
-
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || 'ganti-rahasia-webhook-ini'
+'use strict'
 
 /**
- * Verifikasi tanda tangan HMAC dari WhatsApp Gateway
- * @param {object} body - Body request yang diterima
+ * Helper sisi agen AI untuk WhatsApp Gateway.
+ * Memakai fetch bawaan Node.js 18+ (tidak perlu node-fetch).
+ */
+
+const crypto = require('crypto')
+
+const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || ''
+const MAX_SIGNATURE_AGE_MS = 5 * 60 * 1000
+
+/**
+ * Verifikasi tanda tangan HMAC dari WhatsApp Gateway.
+ *
+ * Gateway menandatangani "<timestamp>.<raw body>" dan mengirim header
+ * X-Webhook-Timestamp + X-Webhook-Signature. Verifikasi HARUS memakai raw
+ * body persis seperti diterima (bukan JSON yang di-stringify ulang, karena
+ * urutan kunci/escaping bisa berbeda).
+ *
+ * @param {Buffer|string|object} body - Raw body request (Buffer/string lebih disarankan)
  * @param {string} signature - Header X-Webhook-Signature
+ * @param {string|number} timestamp - Header X-Webhook-Timestamp
+ * @param {string} [secret] - WEBHOOK_SECRET (default dari environment)
  * @returns {boolean}
  */
-function verifyWebhookSignature(body, signature) {
-  if (!signature || !signature.startsWith('sha256=')) return false
+function verifyWebhookSignature(body, signature, timestamp, secret = WEBHOOK_SECRET) {
+  if (!secret || typeof signature !== 'string' || !signature.startsWith('sha256=')) return false
+  const ts = Number(timestamp)
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > MAX_SIGNATURE_AGE_MS) return false
+
+  const rawBody = Buffer.isBuffer(body) ? body.toString('utf8') : typeof body === 'string' ? body : JSON.stringify(body)
   const expected = crypto
-    .createHmac('sha256', WEBHOOK_SECRET)
-    .update(JSON.stringify(body))
+    .createHmac('sha256', secret)
+    .update(`${ts}.${rawBody}`)
     .digest('hex')
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(`sha256=${expected}`))
+  const expectedBuffer = Buffer.from(`sha256=${expected}`)
+  const signatureBuffer = Buffer.from(signature)
+  if (signatureBuffer.length !== expectedBuffer.length) return false
+  return crypto.timingSafeEqual(signatureBuffer, expectedBuffer)
 }
 
 /**
@@ -26,17 +46,30 @@ function verifyWebhookSignature(body, signature) {
  * @returns {object} Pesan standar untuk agen AI
  */
 function normalizeForAgent(webhookPayload) {
-  const { session_id, type, message } = webhookPayload
+  const { session_id, type, message } = webhookPayload || {}
+  const msg = message || {}
   return {
     source: 'whatsapp',
     session_id,
     type,
-    user_id: message.from,
-    text: message.body,
-    timestamp: message.timestamp,
-    message_id: message.id,
+    user_id: msg.from || null,
+    chat: msg.chat || msg.from || null,
+    is_group: Boolean(msg.is_group),
+    push_name: msg.push_name || null,
+    text: msg.body || '',
+    timestamp: msg.timestamp || null,
+    message_id: msg.id || null,
     received_at: Date.now(),
   }
+}
+
+function toJid(to) {
+  const raw = String(to || '').trim()
+  if (raw.endsWith('@s.whatsapp.net') || raw.endsWith('@g.us') || raw.endsWith('@lid')) return raw
+  let digits = raw.replace(/\D/g, '')
+  if (digits.startsWith('0')) digits = `62${digits.slice(1)}`
+  else if (digits.startsWith('8')) digits = `62${digits}`
+  return `${digits}@s.whatsapp.net`
 }
 
 /**
@@ -50,18 +83,13 @@ function normalizeForAgent(webhookPayload) {
  * @returns {Promise<object>}
  */
 async function replyToWhatsApp(gatewayUrl, token, sessionId, to, text, authType = 'jwt') {
-  const jid = to.endsWith('@s.whatsapp.net') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`
   const headers = { 'Content-Type': 'application/json' }
-  if (authType === 'jwt') {
-    headers['Authorization'] = `Bearer ${token}`
-  } else {
-    headers['Authorization'] = `ApiKey ${token}`
-  }
+  headers.Authorization = authType === 'jwt' ? `Bearer ${token}` : `ApiKey ${token}`
 
-  const res = await fetch(`${gatewayUrl}/api/sessions/${sessionId}/messages`, {
+  const res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/api/sessions/${sessionId}/messages`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ to: jid, text }),
+    body: JSON.stringify({ to: toJid(to), text }),
   })
 
   if (!res.ok) {

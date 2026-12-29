@@ -1,9 +1,10 @@
-const SQL = require('sql.js')
 const fs = require('fs')
 const path = require('path')
 
-const dbPath = path.join(__dirname, '../../database.sqlite')
+// Database di root repo (satu level di atas src/).
+const dbPath = path.join(__dirname, '../database.sqlite')
 let db
+let shutdownHooksInstalled = false
 
 function loadOrCreate(SQL) {
   if (fs.existsSync(dbPath)) {
@@ -13,16 +14,32 @@ function loadOrCreate(SQL) {
   return new SQL.Database()
 }
 
+// Tulis atomik: ke file sementara lalu rename, supaya crash di tengah tulis
+// tidak merusak database yang sudah ada.
 function exportToFile() {
+  if (!db) return
+  const tmpPath = `${dbPath}.tmp-${process.pid}`
   try {
     const data = db.export()
-    fs.writeFileSync(dbPath, data)
+    fs.writeFileSync(tmpPath, data, { mode: 0o600 })
+    fs.renameSync(tmpPath, dbPath)
+    try {
+      fs.chmodSync(dbPath, 0o600)
+    } catch (err) {
+      // abaikan di filesystem yang tidak mendukung chmod
+    }
   } catch (err) {
     console.error('[db] gagal menyimpan database:', err.message)
+    try {
+      fs.unlinkSync(tmpPath)
+    } catch (e) {
+      // abaikan
+    }
   }
 }
 
 async function init() {
+  if (db) return db
   const SQL = await require('sql.js')()
   db = loadOrCreate(SQL)
 
@@ -67,47 +84,73 @@ async function init() {
     );
   `)
 
+  // Index pendukung query per sesi. Index unik dibungkus try/catch karena
+  // database lama bisa saja sudah berisi duplikat.
+  const indexes = [
+    'CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_messages_session_time ON messages(session_id, timestamp)',
+    'CREATE INDEX IF NOT EXISTS idx_contacts_session ON contacts(session_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_session_jid ON contacts(session_id, jid)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_session_msg ON messages(session_id, message_id)',
+  ]
+  for (const sql of indexes) {
+    try {
+      db.run(sql)
+    } catch (err) {
+      console.warn('[db] index dilewati:', err.message)
+    }
+  }
+
   exportToFile()
 
-  process.on('beforeExit', exportToFile)
-  process.on('SIGINT', () => {
-    exportToFile()
-    process.exit(0)
-  })
+  if (!shutdownHooksInstalled) {
+    shutdownHooksInstalled = true
+    process.on('beforeExit', exportToFile)
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.on(signal, () => {
+        exportToFile()
+        process.exit(0)
+      })
+    }
+  }
+  return db
 }
 
+// Hanya operasi tulis yang mengekspor database ke file. Membaca (get/all)
+// tidak lagi menulis ulang seluruh file pada setiap request.
 function run(sql, params = []) {
   const stmt = db.prepare(sql)
-  const result = stmt.run(params)
-  stmt.free()
-  exportToFile()
-  return result
+  try {
+    return stmt.run(params)
+  } finally {
+    stmt.free()
+    exportToFile()
+  }
 }
 
 function get(sql, params = []) {
   const stmt = db.prepare(sql)
-  stmt.bind(params)
-  const hasRow = stmt.step()
-  if (!hasRow) {
+  try {
+    stmt.bind(params)
+    if (!stmt.step()) return undefined
+    return stmt.getAsObject()
+  } finally {
     stmt.free()
-    return undefined
   }
-  const row = stmt.getAsObject()
-  stmt.free()
-  exportToFile()
-  return row
 }
 
 function all(sql, params = []) {
   const stmt = db.prepare(sql)
-  stmt.bind(params)
-  const rows = []
-  while (stmt.step()) {
-    rows.push(stmt.getAsObject())
+  try {
+    stmt.bind(params)
+    const rows = []
+    while (stmt.step()) {
+      rows.push(stmt.getAsObject())
+    }
+    return rows
+  } finally {
+    stmt.free()
   }
-  stmt.free()
-  exportToFile()
-  return rows
 }
 
-module.exports = { init, run, get, all }
+module.exports = { init, run, get, all, exportToFile, dbPath }

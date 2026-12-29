@@ -23,12 +23,15 @@ whatsapp-gateway/
 ├── database.sqlite       # di-generate otomatis
 ├── sessions/             # auth state Baileys (QR, koneksi)
 ├── uploads/              # file upload sementara
+├── test/                 # unit test (npm test)
 └── src/
     ├── index.js
     ├── config.js
     ├── db.js
-    ├── middleware/auth.js
+    ├── middleware/       # auth.js, session.js (cek kepemilikan sesi)
     ├── sessions/manager.js
+    ├── integrations/agent-helper.js
+    └── utils/            # jid.js, webhook.js, api-key.js
     └── routes/
         ├── auth.js
         ├── sessions.js
@@ -42,9 +45,11 @@ whatsapp-gateway/
 ## Instalasi
 
 ```bash
-cd D:\TESNET\whatsapp-gateway
-cp .env.example .env      # edit JWT_SECRET dan WEBHOOK_SECRET di .env (WAJIB diubah, tidak boleh default)
-npm install
+git clone https://github.com/Wiliyantoro/whatsapp-gateway-agent-ai.git
+cd whatsapp-gateway-agent-ai
+cp .env.example .env      # edit JWT_SECRET dan WEBHOOK_SECRET di .env (WAJIB diubah, minimal 32 karakter, keduanya berbeda)
+npm install               # butuh Node.js >= 18
+npm test                  # unit test helper (JID, webhook, API key)
 ```
 
 ## Cara Menjalankan
@@ -83,16 +88,22 @@ Karena `require.main === module`, server **tidak akan otomatis jalan** saat file
 | `NODE_ENV` | `development` atau `production` | `development` |
 | `CORS_ORIGIN` | Origin yang diizinkan (comma-separated) | `http://localhost:3000` |
 | `RATE_LIMIT_WINDOW_MS` | Window rate limit (ms) | `900000` |
-| `RATE_LIMIT_MAX` | Maks request per window | `100` |
+| `RATE_LIMIT_MAX` | Maks request per window | `600` |
 | `AUTH_RATE_LIMIT_MAX` | Maks login percobaan per window | `10` |
+| `ALLOW_REGISTRATION` | Buka registrasi user baru (default hanya user pertama) | `false` |
+| `ALLOW_INSECURE_WEBHOOKS` | Izinkan webhook `http://` (pengembangan lokal saja) | `false` |
+| `ALLOW_PRIVATE_WEBHOOK_URLS` | Izinkan webhook ke alamat privat/localhost (agen lokal saja) | `false` |
+| `BROADCAST_DELAY_MS` | Jeda antar kiriman broadcast | `250` |
+| `TRUST_PROXY` | Percaya header proxy (hanya di belakang reverse proxy tepercaya) | `false` |
 
-> ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **tidak boleh menggunakan nilai default** (`ganti-...`). Server akan menolak start jika keduanya masih nilai default.
+> ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **wajib minimal 32 karakter, berbeda satu sama lain, dan tidak boleh nilai default** (`ganti-...`). Server menolak start bila tidak terpenuhi.
 
 ## Endpoint (semua membutuhkan autentikasi kecuali auth & health)
 
 ### Autentikasi
-- `POST /api/auth/register` — daftar user baru (`username`, `password` minimal 8 karakter)
-- `POST /api/auth/login` — login, dapatkan JWT token + API key
+- `POST /api/auth/register` — daftar user pertama (`username`, `password` minimal 8 karakter); respons berisi API key yang hanya ditampilkan sekali. Registrasi berikutnya ditutup kecuali `ALLOW_REGISTRATION=true`
+- `POST /api/auth/login` — login, dapatkan JWT token (API key tidak ditampilkan ulang)
+- `POST /api/auth/api-key/rotate` — rotasi API key (butuh autentikasi); key lama langsung tidak berlaku
 
 Autentikasi menggunakan salah satu:
 - `Authorization: Bearer <jwt_token>`
@@ -104,7 +115,8 @@ Autentikasi menggunakan salah satu:
 - `GET /api/sessions/:id` — detail sesi
 - `GET /api/sessions/:id/qr` — ambil QR code (base64 data URL) untuk scan
 - `POST /api/sessions/:id/connect` — hubungkan sesi (scan QR via WhatsApp)
-- `POST /api/sessions/:id/disconnect` — putuskan koneksi
+- `POST /api/sessions/:id/disconnect` — putuskan koneksi (kredensial tetap disimpan)
+- `DELETE /api/sessions/:id` — hapus sesi permanen (kredensial + riwayat ikut dihapus)
 
 ### Pesan Teks
 - `POST /api/sessions/:sessionId/messages` — kirim pesan teks (`to`, `text`)
@@ -198,33 +210,52 @@ Setiap ada pesan masuk, gateway akan `POST` JSON ke `webhook_url` dengan tanda t
   "message": {
     "id": "<msg_id>",
     "from": "628123456789@s.whatsapp.net",
+    "chat": "628123456789@s.whatsapp.net",
+    "is_group": false,
+    "push_name": "Nama Pengirim",
     "body": "Halo",
     "timestamp": 1735456000000
   }
 }
 ```
 
-Header: `X-Webhook-Signature: sha256=<hmac_hex>`
+Header: `X-Webhook-Timestamp: <epoch_ms>` dan `X-Webhook-Signature: sha256=<hmac_hex>`, dengan HMAC-SHA256 atas string `"<timestamp>.<raw body>"`. Verifikasi harus memakai raw body persis seperti diterima dan menolak timestamp yang lebih tua dari 5 menit (anti-replay). URL webhook wajib `https` dan tidak boleh menunjuk alamat privat, kecuali flag pengembangan lokal diaktifkan.
 
 ### Verifikasi signature di sisi agen AI (Node.js)
 
 ```js
 const crypto = require('crypto');
+const express = require('express');
+const app = express();
 
-function verifySignature(body, signature) {
+// Simpan raw body untuk verifikasi signature.
+app.use(express.json({
+  verify: (req, res, buf) => { req.rawBody = buf; },
+}));
+
+function verifySignature(rawBody, signature, timestamp) {
+  const ts = Number(timestamp);
+  if (!signature || !Number.isFinite(ts)) return false;
+  if (Math.abs(Date.now() - ts) > 5 * 60 * 1000) return false;
   const expected = crypto
     .createHmac('sha256', process.env.WEBHOOK_SECRET)
-    .update(JSON.stringify(body))
+    .update(`${ts}.${rawBody.toString('utf8')}`)
     .digest('hex');
-  return `sha256=${expected}` === signature;
+  const expectedBuf = Buffer.from(`sha256=${expected}`);
+  const signatureBuf = Buffer.from(signature);
+  return signatureBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(signatureBuf, expectedBuf);
 }
 
-// Middleware Express contoh:
 app.post('/webhook/whatsapp', (req, res) => {
-  if (!verifySignature(req.body, req.headers['x-webhook-signature'])) {
-    return res.status(401).json({ error: 'Invalid signature' });
-  }
+  const ok = verifySignature(
+    req.rawBody,
+    req.headers['x-webhook-signature'],
+    req.headers['x-webhook-timestamp']
+  );
+  if (!ok) return res.status(401).json({ error: 'Invalid signature' });
   // proses pesan...
+  res.json({ status: 'diterima' });
 });
 ```
 
@@ -233,12 +264,14 @@ app.post('/webhook/whatsapp', (req, res) => {
 | Fitur | Deskripsi |
 |-------|-----------|
 | JWT Bearer Token | Autentikasi sesi (7 hari expiry) |
-| API Key | Alternatif autentikasi mesin-ke-mesin |
+| API Key | Alternatif autentikasi mesin-ke-mesin; hanya hash SHA-256 yang disimpan, ditampilkan sekali, bisa dirotasi |
 | Rate Limiting | Login terbatas 10x per 15 menit (anti brute force) |
 | Validasi Password | Minimal 8 karakter saat register |
 | CORS Terbatas | Hanya origin yang diizinkan |
 | Body Size Limit | Maks 64kb per request JSON |
-| Webhook HMAC | Tanda tangan HMAC-SHA256 pada setiap webhook |
+| Webhook HMAC | HMAC-SHA256 atas `timestamp.rawBody` (anti-replay), URL wajib https & non-privat (anti-SSRF) |
+| Registrasi Tertutup | Hanya user pertama; pendaftaran berikutnya butuh `ALLOW_REGISTRATION=true` |
+| Kepemilikan Sesi | Semua endpoint per-sesi memeriksa pemilik sesi (anti-IDOR) |
 | Error Umum | Detail internal tidak bocor ke klien |
 | Helmet | Header keamanan bawaan Express |
 
@@ -246,5 +279,7 @@ app.post('/webhook/whatsapp', (req, res) => {
 
 WhatsApp Web (Baileys) adalah pendekatan non-resmi dan bisa melanggar [Terms of Service WhatsApp](https://www.whatsapp.com/legal/) jika digunakan untuk otomatisasi komersial. Untuk produksi yang aman & berkelanjutan, pertimbangkan migrasi ke **WhatsApp Business API resmi**.
 
-- Database SQLite (`database.sqlite`) dan state sesi (`sessions/`) disimpan di lokal.
+- Database SQLite (`database.sqlite` di root repo) dan state sesi (`sessions/`) disimpan di lokal. Versi lama menyimpan database di folder induk repo; bila datamu ada di sana, pindahkan file-nya ke root repo sebelum menjalankan versi ini.
+- Sesi yang sebelumnya terhubung disambungkan ulang otomatis saat server start.
+- Nomor tujuan boleh format lokal (`0812...`), internasional (`+62...`), JID penuh, atau JID grup (`...@g.us`) untuk kirim pesan/media.
 - Sesikan `JWT_SECRET` dan `WEBHOOK_SECRET` di `.env` untuk keamanan.
