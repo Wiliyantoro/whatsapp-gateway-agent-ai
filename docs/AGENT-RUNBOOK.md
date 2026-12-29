@@ -165,3 +165,29 @@ meminta kode tautan 8 digit: jalankan helper dengan
 sesudah sesi connect. Sampaikan kodenya hanya ke pemilik lewat chat
 pribadi, sama seperti QR. Pemilik memasukkannya di WhatsApp > Setelan >
 Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon saja.
+
+
+## Fitur v2 untuk agent
+
+- **Mode balas** per sesi: `GET/POST /api/sessions/:id/reply-mode`
+  (`observe` menolak balasan, `draft` menunggu persetujuan manusia,
+  `auto` langsung kirim lewat pagar anti-ban). Balas dengan
+  `POST /api/sessions/:id/reply`; draf di `GET /drafts`,
+  `POST /drafts/:id/approve|reject`. Default sesi baru: observe.
+- **Media masuk** diunduh ke `uploads/incoming/<sessionId>/`; webhook
+  membawa `message.media`. Webhook juga meneruskan `type` status,
+  receipt (dibaca), reaction, edit, dan delete.
+- **Riwayat grup**: `POST /api/sessions/:id/history/pull`
+  lalu `GET .../messages/history?chat_id=<jid>`. Pengirim tampil
+  sebagai label, nama, atau nomor; beri label sekali lewat
+  `POST /api/sessions/:id/contacts/labels`.
+- **Sinkron kontak**: `POST /api/sessions/:id/contacts/sync`
+  memetakan LID participant ke nomor telepon (sekitar 15 detik untuk
+  93 grup; jalankan seperlunya, bukan berkala rapat).
+- **Kirim terjadwal**: `POST /api/sessions/:id/schedule`
+  dengan `send_at` epoch ms; worker mengirim lewat pagar anti-ban.
+- **API key per aplikasi**: `POST/GET/DELETE /api/auth/app-keys`
+  scope `read`/`send`/`admin`, bisa dicabut satu-satu. Beri aplikasi
+  scope terkecil yang cukup.
+- **Halaman QR**: `/qr` untuk scan manual; **backup**:
+  `node scripts/backup.js` (berisi kredensial sesi, jaga rahasia).
