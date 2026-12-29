@@ -167,4 +167,82 @@ router.post('/quote', authenticate, requireOwnedSession, async (req, res) => {
   } catch (err) { return policyError(res, err) }
 })
 
+
+// Aksi chat seperti WhatsApp Web: arsip, pin, bisu, tandai dibaca, bintang.
+function lastMessages(sessionId, chatId) {
+  const row = db.get(
+    'SELECT message_id, timestamp, direction FROM messages WHERE session_id = ? AND to_jid = ? ORDER BY timestamp DESC LIMIT 1',
+    [sessionId, chatId])
+  if (!row?.message_id) return []
+  return [{ key: { remoteJid: chatId, id: row.message_id, fromMe: row.direction === 'out' },
+    messageTimestamp: Math.floor(row.timestamp / 1000) }]
+}
+router.post('/chat-action', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const { chat_id, action, value } = req.body || {}
+  if (!chat_id || !['archive', 'unarchive', 'pin', 'unpin', 'mute', 'unmute', 'mark-read', 'mark-unread', 'star', 'unstar', 'clear'].includes(action)) {
+    return res.status(400).json({ error: 'chat_id dan action valid wajib' })
+  }
+  const last = lastMessages(req.params.sessionId, chat_id)
+  const mods = {
+    archive: { archive: true, lastMessages: last },
+    unarchive: { archive: false, lastMessages: last },
+    pin: { pin: true }, unpin: { pin: false },
+    mute: { mute: Number(value) || 8 * 60 * 60 * 1000 }, unmute: { mute: null },
+    'mark-read': { markRead: true, lastMessages: last },
+    'mark-unread': { markRead: false, lastMessages: last },
+    star: { star: { messages: last.map((m) => ({ id: m.key.id, fromMe: m.key.fromMe })), star: true } },
+    unstar: { star: { messages: last.map((m) => ({ id: m.key.id, fromMe: m.key.fromMe })), star: false } },
+    clear: { clear: true, lastMessages: last },
+  }
+  await sock.chatModify(mods[action], chat_id)
+  return res.json({ status: 'ok', action })
+})
+
+// Presence online/offline akun.
+router.post('/presence', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const state = req.body?.state
+  if (!['available', 'unavailable'].includes(state)) {
+    return res.status(400).json({ error: 'state harus available atau unavailable' })
+  }
+  await sock.sendPresenceUpdate(state)
+  return res.json({ status: 'ok', state })
+})
+
+// Posting status WhatsApp (teks) ke status@broadcast.
+router.post('/status', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const text = req.body?.text
+  if (typeof text !== 'string' || !text || text.length > 700) {
+    return res.status(400).json({ error: 'text wajib, maks 700 karakter' })
+  }
+  const sent = await sock.sendMessage('status@broadcast', { text },
+    { statusJidList: Array.isArray(req.body?.to) ? req.body.to : undefined })
+  return res.json({ status: 'terkirim', id: sent?.key?.id || null })
+})
+
+// Saluran/newsletter: info, ikuti, berhenti, buat.
+router.get('/newsletter/:jid', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const meta = await sock.newsletterMetadata('jid', req.params.jid)
+  return res.json(meta || { error: 'tidak ditemukan' })
+})
+router.post('/newsletter/:jid/follow', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  await sock.newsletterFollow(req.params.jid)
+  return res.json({ status: 'following' })
+})
+router.post('/newsletter/:jid/unfollow', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  await sock.newsletterUnfollow(req.params.jid)
+  return res.json({ status: 'unfollowed' })
+})
+router.post('/newsletter', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  if (!req.body?.name) return res.status(400).json({ error: 'name wajib' })
+  const meta = await sock.newsletterCreate(req.body.name, req.body.description)
+  return res.status(201).json(meta)
+})
+
 module.exports = router
