@@ -5,6 +5,7 @@ const path = require('path')
 const dbPath = path.join(__dirname, '../database.sqlite')
 let db
 let shutdownHooksInstalled = false
+let batchDepth = 0
 
 function loadOrCreate(SQL) {
   if (fs.existsSync(dbPath)) {
@@ -17,7 +18,7 @@ function loadOrCreate(SQL) {
 // Tulis atomik: ke file sementara lalu rename, supaya crash di tengah tulis
 // tidak merusak database yang sudah ada.
 function exportToFile() {
-  if (!db) return
+  if (!db || batchDepth > 0) return
   const tmpPath = `${dbPath}.tmp-${process.pid}`
   try {
     const data = db.export()
@@ -177,6 +178,13 @@ function run(sql, params = []) {
   }
 }
 
+// Jalankan banyak tulis dengan satu ekspor file di akhir (sinkron kontak
+// ribuan baris tidak boleh menulis ulang database tiap baris).
+function batch(fn) {
+  batchDepth += 1
+  try { return fn() } finally { batchDepth -= 1; if (batchDepth === 0) exportToFile() }
+}
+
 function get(sql, params = []) {
   const stmt = db.prepare(sql)
   try {
@@ -202,4 +210,4 @@ function all(sql, params = []) {
   }
 }
 
-module.exports = { init, run, get, all, exportToFile, dbPath }
+module.exports = { init, run, get, all, batch, exportToFile, dbPath }

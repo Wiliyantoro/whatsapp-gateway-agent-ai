@@ -311,6 +311,7 @@ async function syncContacts(sessionId) {
   if (!sock) throw new Error('Sesi WhatsApp belum terhubung')
   const groups = (await sock.groupFetchAllParticipating()) || {}
   let participants = 0
+  const pending = []
   for (const meta of Object.values(groups)) {
     for (const p of meta.participants || []) {
       participants += 1
@@ -319,9 +320,10 @@ async function syncContacts(sessionId) {
       if (!phoneNumber && lid && sock.signalRepository?.lidMapping?.getPNForLID) {
         try { phoneNumber = await sock.signalRepository.lidMapping.getPNForLID(lid) } catch (e) { /* abaikan */ }
       }
-      upsertContacts(sessionId, [{ ...p, lid, phoneNumber }])
+      pending.push({ ...p, lid, phoneNumber })
     }
   }
+  db.batch(() => upsertContacts(sessionId, pending))
   const named = db.get('SELECT COUNT(*) AS n FROM contacts WHERE session_id = ? AND name IS NOT NULL', [sessionId])
   const total = db.get('SELECT COUNT(*) AS n FROM contacts WHERE session_id = ?', [sessionId])
   return { groups: Object.keys(groups).length, participants, contacts: total?.n || 0, named: named?.n || 0 }
