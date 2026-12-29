@@ -145,3 +145,4 @@ kode agent ada di `INTEGRASI-AI.md` dan
 | Webhook ditolak 400 | URL http/alamat privat | Pakai HTTPS publik, atau flag lokal dengan persetujuan pemilik |
 | Pesan masuk tidak sampai ke agent | Webhook belum dipasang/signature ditolak agent | Ulangi webhook test, periksa verifikasi HMAC dari raw body |
 | Sesi `disconnected` setelah restart | Kredensial di `sessions/` terhapus atau logout dari HP | Scan QR ulang lewat langkah 2 |
+| Kirim pesan selalu gagal `bad-request: An internal server error occurred` | Versi Baileys terlalu lama untuk protokol WhatsApp saat ini (era LID) | Upgrade `@whiskeysockets/baileys` ke versi terbaru (repo ini memakai ^7.3.1), restart gateway, kirim ulang |
