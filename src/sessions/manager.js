@@ -274,10 +274,15 @@ async function handleIncomingMessage(sessionId, msg) {
 }
 
 function upsertContacts(sessionId, contacts) {
-  for (const contact of contacts || []) {
-    if (!contact?.id) continue
+  for (const raw of contacts || []) {
+    if (!raw?.id) continue
+    // Simpan semua alias (id, lid, phoneNumber) dengan nama yang sama,
+    // supaya pengirim grup era LID ketemu namanya.
+    const aliases = [...new Set([raw.id, raw.lid, raw.phoneNumber].filter(Boolean))]
+    for (const alias of aliases) {
+    const contact = { ...raw, id: alias }
     const name = contact.name || contact.notify || contact.verifiedName || null
-    const phone = contact.id.split('@')[0] || null
+    const phone = (raw.phoneNumber || contact.id).split('@')[0] || null
     const existing = db.get('SELECT id FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id])
     if (existing) {
       db.run('UPDATE contacts SET name = COALESCE(?, name), phone = ?, updated_at = ? WHERE id = ?', [
@@ -296,7 +301,30 @@ function upsertContacts(sessionId, contacts) {
         Date.now(),
       ])
     }
+    }
   }
+}
+
+// Sinkron nama kontak dari semua grup + pemetaan LID -> nomor telepon.
+async function syncContacts(sessionId) {
+  const sock = sockets.get(sessionId)
+  if (!sock) throw new Error('Sesi WhatsApp belum terhubung')
+  const groups = (await sock.groupFetchAllParticipating()) || {}
+  let participants = 0
+  for (const meta of Object.values(groups)) {
+    for (const p of meta.participants || []) {
+      participants += 1
+      let phoneNumber = p.phoneNumber || null
+      const lid = p.lid || (String(p.id).endsWith('@lid') ? p.id : null)
+      if (!phoneNumber && lid && sock.signalRepository?.lidMapping?.getPNForLID) {
+        try { phoneNumber = await sock.signalRepository.lidMapping.getPNForLID(lid) } catch (e) { /* abaikan */ }
+      }
+      upsertContacts(sessionId, [{ ...p, lid, phoneNumber }])
+    }
+  }
+  const named = db.get('SELECT COUNT(*) AS n FROM contacts WHERE session_id = ? AND name IS NOT NULL', [sessionId])
+  const total = db.get('SELECT COUNT(*) AS n FROM contacts WHERE session_id = ?', [sessionId])
+  return { groups: Object.keys(groups).length, participants, contacts: total?.n || 0, named: named?.n || 0 }
 }
 
 async function createSession(sessionId) {
@@ -423,6 +451,7 @@ async function createSession(sessionId) {
     }
   })
 
+  sock.ev.on('contacts.set', ({ contacts }) => { try { upsertContacts(sessionId, contacts) } catch (e) {} })
   sock.ev.on('contacts.upsert', (contacts) => {
     try {
       upsertContacts(sessionId, contacts)
@@ -538,4 +567,5 @@ module.exports = {
   sendMediaMessage,
   pullHistory,
   storeHistoryMessages,
+  syncContacts,
 }

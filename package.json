@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-gateway",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "WhatsApp Gateway untuk agen AI (pendekatan WhatsApp Web / Baileys)",
   "main": "src/index.js",
   "engines": {
