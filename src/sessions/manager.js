@@ -15,6 +15,7 @@ const fs = require('fs')
 const path = require('path')
 const { EventEmitter } = require('events')
 const QRCode = require('qrcode')
+const { HttpsProxyAgent } = require('https-proxy-agent')
 const { v4: uuidv4 } = require('uuid')
 const {
   default: makeWASocket,
@@ -42,6 +43,21 @@ const silentLogger = {
   warn: (...args) => console.warn('[baileys]', ...args),
   error: (...args) => console.error('[baileys]', ...args),
   fatal: (...args) => console.error('[baileys]', ...args),
+}
+
+// Di jaringan yang hanya bisa keluar lewat proxy (kantor/VM), websocket
+// Baileys harus diarahkan ke proxy; tanpa ini QR tidak akan pernah muncul
+// dan sesi berputar reconnect tanpa pesan yang jelas.
+function proxyAgent() {
+  const proxyUrl =
+    process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy
+  if (!proxyUrl) return undefined
+  try {
+    return new HttpsProxyAgent(proxyUrl)
+  } catch (err) {
+    console.warn('[sessions] URL proxy tidak valid, koneksi langsung dipakai:', err.message)
+    return undefined
+  }
 }
 
 function authDirFor(sessionId) {
@@ -171,9 +187,12 @@ async function createSession(sessionId) {
     console.warn('[sessions] gagal mengambil versi Baileys terbaru, memakai bawaan:', err.message)
   }
 
+  const agent = proxyAgent()
   const sock = makeWASocket({
     version,
     auth: state,
+    agent,
+    fetchAgent: agent,
     logger: silentLogger,
     printQRInTerminal: false,
     browser: ['WhatsApp Gateway', 'Chrome', '1.1.0'],
@@ -201,6 +220,9 @@ async function createSession(sessionId) {
     }
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode
+      console.warn(
+        `[sessions] sesi ${sessionId} terputus (status=${statusCode ?? '?'}, alasan=${lastDisconnect?.error?.message || 'tidak diketahui'})`
+      )
       const loggedOut = statusCode === DisconnectReason.loggedOut
       sockets.delete(sessionId)
       if (intentionalClose.has(sessionId)) {
