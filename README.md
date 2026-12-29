@@ -95,6 +95,7 @@ Karena `require.main === module`, server **tidak akan otomatis jalan** saat file
 | `ALLOW_PRIVATE_WEBHOOK_URLS` | Izinkan webhook ke alamat privat/localhost (agen lokal saja) | `false` |
 | `BROADCAST_DELAY_MS` | Jeda antar kiriman broadcast | `250` |
 | `TRUST_PROXY` | Percaya header proxy (hanya di belakang reverse proxy tepercaya) | `false` |
+| `HTTPS_PROXY` / `HTTP_PROXY` | Proxy keluar untuk koneksi WhatsApp (jaringan proxy-only) | _(kosong = langsung)_ |
 
 > ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **wajib minimal 32 karakter, berbeda satu sama lain, dan tidak boleh nilai default** (`ganti-...`). Server menolak start bila tidak terpenuhi.
 
