@@ -99,6 +99,14 @@ Karena `require.main === module`, server **tidak akan otomatis jalan** saat file
 
 > ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **wajib minimal 32 karakter, berbeda satu sama lain, dan tidak boleh nilai default** (`ganti-...`). Server menolak start bila tidak terpenuhi.
 
+## Integrasi ke Aplikasi
+
+Aplikasi lain (Laravel, CodeIgniter/OpenSID, Node, Python) bisa
+memakai gateway ini sebagai fitur kirim pesan WhatsApp dari sisi
+server memakai API key. Client siap salin ada di folder
+`integrations/` (PHP, Python, Node) dan panduannya di
+[docs/INTEGRASI-APP.md](docs/INTEGRASI-APP.md).
+
 ## Dijalankan oleh Agent AI
 
 Gateway ini dirancang untuk dijalankan agent AI (Hermes, Muse, dll)
