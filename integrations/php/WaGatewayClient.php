@@ -80,6 +80,31 @@ class WaGatewayClient
     }
 
     /** Riwayat pesan sesi (terbaru dulu sesuai urutan gateway). */
+    public function historyChat($chatId, $limit = 50)
+    {
+        return $this->request('GET', "/api/sessions/{$this->sessionId}/messages/history?chat_id=" . urlencode($chatId) . "&limit={$limit}");
+    }
+    public function pullHistory($chatId, $count = 50)
+    {
+        return $this->request('POST', "/api/sessions/{$this->sessionId}/history/pull", ['chat_id' => $chatId, 'count' => $count]);
+    }
+    public function replyMode() { return $this->request('GET', "/api/sessions/{$this->sessionId}/reply-mode"); }
+    public function setReplyMode($mode) { return $this->request('POST', "/api/sessions/{$this->sessionId}/reply-mode", ['mode' => $mode]); }
+    public function reply($to, $text) { return $this->request('POST', "/api/sessions/{$this->sessionId}/reply", ['to' => $to, 'text' => $text]); }
+    public function drafts() { return $this->request('GET', "/api/sessions/{$this->sessionId}/drafts"); }
+    public function approveDraft($id) { return $this->request('POST', "/api/sessions/{$this->sessionId}/drafts/{$id}/approve", []); }
+    public function rejectDraft($id) { return $this->request('POST', "/api/sessions/{$this->sessionId}/drafts/{$id}/reject", []); }
+    public function schedule($to, $text, $sendAt)
+    {
+        return $this->request('POST', "/api/sessions/{$this->sessionId}/schedule", ['to' => $to, 'text' => $text, 'send_at' => $sendAt]);
+    }
+    public function syncContacts() { return $this->request('POST', "/api/sessions/{$this->sessionId}/contacts/sync", []); }
+    public function labelParticipant($jid, $label)
+    {
+        return $this->request('POST', "/api/sessions/{$this->sessionId}/contacts/labels", ['jid' => $jid, 'label' => $label]);
+    }
+    public function groups() { return $this->request('GET', "/api/sessions/{$this->sessionId}/groups"); }
+
     public function history($limit = 50)
     {
         return $this->request('GET', '/api/sessions/' . $this->sessionId . '/messages/history?limit=' . (int) $limit);

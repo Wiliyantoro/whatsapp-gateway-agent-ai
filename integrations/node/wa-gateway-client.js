@@ -56,6 +56,27 @@ class WaGatewayClient {
     })
   }
 
+  historyChat(chatId, limit = 50) {
+    return this.request('GET', `/api/sessions/${this.sessionId}/messages/history?chat_id=${encodeURIComponent(chatId)}&limit=${limit}`)
+  }
+  pullHistory(chatId, count = 50) {
+    return this.request('POST', `/api/sessions/${this.sessionId}/history/pull`, { chat_id: chatId, count })
+  }
+  replyMode() { return this.request('GET', `/api/sessions/${this.sessionId}/reply-mode`) }
+  setReplyMode(mode) { return this.request('POST', `/api/sessions/${this.sessionId}/reply-mode`, { mode }) }
+  reply(to, text) { return this.request('POST', `/api/sessions/${this.sessionId}/reply`, { to, text }) }
+  drafts() { return this.request('GET', `/api/sessions/${this.sessionId}/drafts`) }
+  approveDraft(id) { return this.request('POST', `/api/sessions/${this.sessionId}/drafts/${id}/approve`, {}) }
+  rejectDraft(id) { return this.request('POST', `/api/sessions/${this.sessionId}/drafts/${id}/reject`, {}) }
+  schedule(to, text, sendAt) {
+    return this.request('POST', `/api/sessions/${this.sessionId}/schedule`, { to, text, send_at: sendAt })
+  }
+  syncContacts() { return this.request('POST', `/api/sessions/${this.sessionId}/contacts/sync`, {}) }
+  labelParticipant(jid, label) {
+    return this.request('POST', `/api/sessions/${this.sessionId}/contacts/labels`, { jid, label })
+  }
+  groups() { return this.request('GET', `/api/sessions/${this.sessionId}/groups`) }
+
   history(limit = 50) {
     return this.request('GET', `/api/sessions/${this.sessionId}/messages/history?limit=${limit}`)
   }

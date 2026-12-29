@@ -62,6 +62,32 @@ class WaGatewayClient:
             {"sessionId": self.session_id, "recipients": list(recipients), "text": text},
         )
 
+    def history_chat(self, chat_id, limit=50):
+        from urllib.parse import quote
+        return self._request("GET", f"/api/sessions/{self.session_id}/messages/history?chat_id={quote(chat_id)}&limit={limit}")
+    def pull_history(self, chat_id, count=50):
+        return self._request("POST", f"/api/sessions/{self.session_id}/history/pull", {"chat_id": chat_id, "count": count})
+    def reply_mode(self):
+        return self._request("GET", f"/api/sessions/{self.session_id}/reply-mode")
+    def set_reply_mode(self, mode):
+        return self._request("POST", f"/api/sessions/{self.session_id}/reply-mode", {"mode": mode})
+    def reply(self, to, text):
+        return self._request("POST", f"/api/sessions/{self.session_id}/reply", {"to": to, "text": text})
+    def drafts(self):
+        return self._request("GET", f"/api/sessions/{self.session_id}/drafts")
+    def approve_draft(self, draft_id):
+        return self._request("POST", f"/api/sessions/{self.session_id}/drafts/{draft_id}/approve", {})
+    def reject_draft(self, draft_id):
+        return self._request("POST", f"/api/sessions/{self.session_id}/drafts/{draft_id}/reject", {})
+    def schedule(self, to, text, send_at):
+        return self._request("POST", f"/api/sessions/{self.session_id}/schedule", {"to": to, "text": text, "send_at": send_at})
+    def sync_contacts(self):
+        return self._request("POST", f"/api/sessions/{self.session_id}/contacts/sync", {})
+    def label_participant(self, jid, label):
+        return self._request("POST", f"/api/sessions/{self.session_id}/contacts/labels", {"jid": jid, "label": label})
+    def groups(self):
+        return self._request("GET", f"/api/sessions/{self.session_id}/groups")
+
     def history(self, limit=50):
         return self._request(
             "GET", f"/api/sessions/{self.session_id}/messages/history?limit={int(limit)}"
