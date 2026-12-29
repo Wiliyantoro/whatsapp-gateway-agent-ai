@@ -344,8 +344,10 @@ WhatsApp Web (Baileys) adalah pendekatan non-resmi dan bisa melanggar [Terms of 
   langsung kirim). Balas lewat `POST /api/sessions/:id/reply`;
   draf di `GET /drafts`, setujui `POST /drafts/:id/approve`, tolak
   `POST /drafts/:id/reject`.
-- **Interaksi**: `POST /typing`, `/read`, `/react`, `/edit`,
-  `/delete-message`, `/quote` di bawah `/api/sessions/:id/`.
+- **Interaksi**: `POST /typing`, `/read`, `/react`, `/edit`
+  (edit pesan sendiri), `/delete-message` (hapus untuk semua orang),
+  `/delete-for-me` (hapus untuk diri sendiri), `/quote`
+  di bawah `/api/sessions/:id/`.
 - **Grup lengkap**: buat, daftar, info, tambah/hapus participant,
   `promote`, `demote`, `leave`, `GET /invite`, `subject`, `description`.
 - **API key per aplikasi**: `POST/GET/DELETE /api/auth/app-keys`
