@@ -401,6 +401,17 @@ async function createSession(sessionId) {
     }
   })
 
+  sock.ev.on('call', async (calls) => {
+    for (const call of calls || []) {
+      await emitWebhook(sessionId, {
+        session_id: sessionId, type: 'call',
+        message: { id: call.id, from: call.from, status: call.status, is_video: !!call.isVideo },
+      }).catch(() => {})
+      if (config.rejectCalls && call.status === 'offer') {
+        try { await sock.rejectCall(call.id, call.from) } catch (e) { /* abaikan */ }
+      }
+    }
+  })
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return
     for (const msg of messages || []) {

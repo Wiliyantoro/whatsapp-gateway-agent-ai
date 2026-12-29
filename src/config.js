@@ -55,4 +55,5 @@ module.exports = {
   browserOs: process.env.WA_BROWSER_OS || 'Windows',
   browserName: process.env.WA_BROWSER_NAME || 'Chrome',
   browserVersion: process.env.WA_BROWSER_VERSION || '10.0.22631',
+  rejectCalls: process.env.WA_REJECT_CALLS === 'true',
 }
