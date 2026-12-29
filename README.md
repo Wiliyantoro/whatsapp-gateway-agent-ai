@@ -43,12 +43,50 @@ whatsapp-gateway/
 
 ```bash
 cd D:\TESNET\whatsapp-gateway
-cp .env.example .env      # edit JWT_SECRET dan WEBHOOK_SECRET di .env
+cp .env.example .env      # edit JWT_SECRET dan WEBHOOK_SECRET di .env (WAJIB diubah, tidak boleh default)
 npm install
-npm start
 ```
 
-Server akan berjalan di `http://localhost:3000`.
+## Cara Menjalankan
+
+### 1. Mode Server (langsung jalan)
+```bash
+npm start
+```
+Server akan berjalan di `http://127.0.0.1:3000` (localhost secara default untuk keamanan).
+
+### 2. Mode Tool / Module (di-impor sebagai library)
+Gateway juga bisa digunakan sebagai module di project lain tanpa langsung membuka port:
+
+```js
+const { app, start, stop } = require('./whatsapp-gateway/src/index')
+
+// Jalankan server saat dibutuhkan
+start().then((server) => {
+  console.log('Gateway siap sebagai tool')
+})
+
+// Matikan saat tidak diperlukan
+// stop()
+```
+
+Karena `require.main === module`, server **tidak akan otomatis jalan** saat file di-impor sebagai module — hanya saat dieksekusi langsung dengan `node src/index.js`.
+
+## Environment Variables (Wajib diisi)
+
+| Variabel | Keterangan | Contoh |
+|----------|------------|--------|
+| `PORT` | Port server | `3000` |
+| `HOST` | Host bind (default `127.0.0.1` untuk keamanan) | `127.0.0.1` |
+| `JWT_SECRET` | Kunci rahasia JWT (wajib diubah dari default) | `rahasia-32-karakter-min` |
+| `WEBHOOK_SECRET` | Kunci rahasia HMAC webhook (wajib diubah dari default) | `webhook-rahasia-lain` |
+| `NODE_ENV` | `development` atau `production` | `development` |
+| `CORS_ORIGIN` | Origin yang diizinkan (comma-separated) | `http://localhost:3000` |
+| `RATE_LIMIT_WINDOW_MS` | Window rate limit (ms) | `900000` |
+| `RATE_LIMIT_MAX` | Maks request per window | `100` |
+| `AUTH_RATE_LIMIT_MAX` | Maks login percobaan per window | `10` |
+
+> ⚠️ `JWT_SECRET` dan `WEBHOOK_SECRET` **tidak boleh menggunakan nilai default** (`ganti-...`). Server akan menolak start jika keduanya masih nilai default.
 
 ## Endpoint (semua membutuhkan autentikasi kecuali auth & health)
 

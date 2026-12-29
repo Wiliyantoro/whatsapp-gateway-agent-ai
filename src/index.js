@@ -17,6 +17,15 @@ const contactRoutes = require('./routes/contacts')
 
 const app = express()
 
+// --- Validasi environment wajib (keamanan) ---
+const requiredEnv = ['jwtSecret', 'webhookSecret']
+const missing = requiredEnv.filter((k) => !config[k] || config[k].startsWith('ganti-'))
+if (missing.length > 0) {
+  throw new Error(
+    `Environment variable wajib diisi dan tidak boleh menggunakan default: ${missing.join(', ')}. Edit .env terlebih dahulu.`
+  )
+}
+
 // --- Security middleware ---
 app.use(helmet())
 app.use(
@@ -78,18 +87,34 @@ process.on('unhandledRejection', (err) => {
   console.error('[unhandledRejection]', err.message)
 })
 
-const PORT = config.port
+// --- Fungsi start: hanya dijalankan saat file dieksekusi langsung, bukan saat di-import ---
+let server = null
 
-async function main() {
+async function start() {
   await db.init()
-  app.listen(PORT, () => {
-    console.log(`WhatsApp Gateway berjalan di http://localhost:${PORT}`)
+  // Bind ke localhost secara default agar tidak ter-exposed ke jaringan publik
+  const host = process.env.HOST || '127.0.0.1'
+  const port = config.port
+  server = app.listen(port, host, () => {
+    console.log(`WhatsApp Gateway (tool mode) berjalan di http://${host}:${port}`)
+  })
+  return server
+}
+
+function stop() {
+  if (server) {
+    server.close()
+    server = null
+  }
+}
+
+// Saat dieksekusi langsung (node src/index.js), jalankan server
+if (require.main === module) {
+  start().catch((err) => {
+    console.error('Gagal memulai gateway:', err)
+    process.exit(1)
   })
 }
 
-main().catch((err) => {
-  console.error('Gagal memulai gateway:', err)
-  process.exit(1)
-})
-
-module.exports = app
+// Export app dan fungsi start/stop untuk digunakan sebagai tool/module
+module.exports = { app, start, stop }
