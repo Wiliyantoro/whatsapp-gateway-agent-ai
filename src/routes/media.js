@@ -3,29 +3,52 @@ const router = express.Router({ mergeParams: true })
 const multer = require('multer')
 const path = require('path')
 const fs = require('fs')
+const crypto = require('crypto')
 const db = require('../db')
+const { v4: uuidv4 } = require('uuid')
 const { authenticate } = require('../middleware/auth')
+const { requireOwnedSession } = require('../middleware/session')
 const { sendMediaMessage } = require('../sessions/manager')
+const { normalizeJid } = require('../utils/jid')
 
-const UPLOAD_DIR = path.join(__dirname, '../../../uploads')
+// Folder upload di root repo (dua level di atas src/routes/).
+const UPLOAD_DIR = path.join(__dirname, '../../uploads')
 fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+
+// Ekstensi yang diizinkan beserta MIME yang cocok. Keduanya harus cocok,
+// tidak cukup salah satu.
+const ALLOWED_TYPES = {
+  '.jpg': ['image/jpeg'],
+  '.jpeg': ['image/jpeg'],
+  '.png': ['image/png'],
+  '.gif': ['image/gif'],
+  '.webp': ['image/webp'],
+  '.pdf': ['application/pdf'],
+  '.doc': ['application/msword'],
+  '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  '.xls': ['application/vnd.ms-excel'],
+  '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  '.zip': ['application/zip', 'application/x-zip-compressed'],
+  '.mp4': ['video/mp4'],
+  '.mov': ['video/quicktime'],
+  '.webm': ['video/webm'],
+}
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => {
-    const unique = Date.now() + '-' + Math.round(Math.random() * 1e9)
-    cb(null, unique + path.extname(file.originalname))
+    const unique = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`
+    cb(null, unique + path.extname(file.originalname).toLowerCase())
   },
 })
 
 const upload = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // maks 25MB
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 }, // maks 25MB
   fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|gif|webp|pdf|doc|docx|xls|xlsx|zip|mp4|mov|webm/
     const ext = path.extname(file.originalname).toLowerCase()
-    const mime = file.mimetype
-    if (allowed.test(ext) || allowed.test(mime.split('/')[1] || '')) {
+    const allowedMimes = ALLOWED_TYPES[ext]
+    if (allowedMimes && allowedMimes.includes(file.mimetype)) {
       cb(null, true)
     } else {
       cb(new Error('Tipe file tidak didukung'))
@@ -33,60 +56,71 @@ const upload = multer({
   },
 })
 
-// POST /api/sessions/:sessionId/messages/media — kirim media (gambar/dokumen/video)
-router.post('/media', authenticate, upload.single('file'), async (req, res) => {
-  const { sessionId } = req.params
-  const { caption } = req.body
+function uploadSingleFile(req, res, next) {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400
+      const message = err.code === 'LIMIT_FILE_SIZE' ? 'File terlalu besar (maks 25MB)' : err.message
+      return res.status(status).json({ error: message })
+    }
+    return next()
+  })
+}
 
-  const session = db.get('SELECT * FROM sessions WHERE id = ? AND user_id = ?', [sessionId, req.user.id])
-  if (!session) {
-    if (req.file) fs.unlinkSync(req.file.path)
-    return res.status(404).json({ error: 'Sesi tidak ditemukan' })
+function removeUploadedFile(req) {
+  if (!req.file) return
+  try {
+    fs.unlinkSync(req.file.path)
+  } catch (err) {
+    // abaikan jika sudah dihapus
   }
+}
+
+// POST /api/sessions/:sessionId/messages/media — kirim media (gambar/dokumen/video)
+// Urutan middleware penting: autentikasi + cek kepemilikan sesi SEBELUM
+// file ditulis ke disk.
+router.post('/media', authenticate, requireOwnedSession, uploadSingleFile, async (req, res) => {
+  const { sessionId } = req.params
+  const { caption } = req.body || {}
+
   if (!req.file) {
     return res.status(400).json({ error: 'File wajib diupload (field "file")' })
   }
+  if (caption !== undefined && (typeof caption !== 'string' || caption.length > 4096)) {
+    removeUploadedFile(req)
+    return res.status(400).json({ error: 'Field "caption" harus teks maksimal 4096 karakter' })
+  }
+  const jid = normalizeJid(req.body.to, { allowGroup: true })
+  if (!jid) {
+    removeUploadedFile(req)
+    return res.status(400).json({ error: 'Field "to" bukan nomor/JID WhatsApp yang valid' })
+  }
 
   try {
-    const jid = String(req.body.to || '').replace(/\D/g, '')
-    if (!jid) {
-      fs.unlinkSync(req.file.path)
-      return res.status(400).json({ error: 'Field "to" (nomor tujuan) wajib diisi' })
-    }
-    const fullJid = jid.endsWith('@s.whatsapp.net') ? jid : `${jid}@s.whatsapp.net`
-
-    const response = await sendMediaMessage(sessionId, fullJid, req.file.path, req.file.mimetype, caption)
-
-    // Hapus file setelah berhasil dikirim
-    try {
-      fs.unlinkSync(req.file.path)
-    } catch (err) {
-      // abaikan jika sudah dihapus
-    }
-
+    const response = await sendMediaMessage(sessionId, jid, req.file.path, req.file.mimetype, caption)
     const messageId = response.key.id
-    const now = Date.now()
-    db.run(
+    try {
+      db.run(
       `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
        VALUES (?, ?, 'out', ?, ?, ?, ?, ?)`,
-      [messageId, sessionId, null, fullJid, caption || `[Media] ${req.file.originalname}`, messageId, now]
-    )
+        [uuidv4(), sessionId, null, jid, caption || `[Media] ${req.file.originalname}`, messageId, Date.now()]
+      )
+    } catch (err) {
+      console.error('[media] gagal menyimpan riwayat:', err.message)
+    }
 
     return res.json({
       id: messageId,
-      to: fullJid,
+      to: jid,
       filename: req.file.originalname,
       mimetype: req.file.mimetype,
       size: req.file.size,
       status: 'terkirim',
     })
   } catch (err) {
-    try {
-      fs.unlinkSync(req.file.path)
-    } catch (e) {
-      // abaikan
-    }
     return res.status(500).json({ error: 'Gagal mengirim media' })
+  } finally {
+    removeUploadedFile(req)
   }
 })
 

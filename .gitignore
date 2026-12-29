@@ -9,14 +9,13 @@ yarn-error.log*
 .env.local
 .env.*.local
 
-# Database
-database.sqlite
-
-# Sessions (Baileys auth state)
-sessions/
-
-# Uploads
-uploads/
+# Database & runtime state — anchored ke root repo (slash di depan).
+# Tanpa slash, pola "sessions/" juga cocok dengan src/sessions/ sehingga
+# source manager ikut ter-ignore dan tidak pernah ter-commit.
+/database.sqlite
+/database.sqlite.tmp-*
+/sessions/
+/uploads/
 
 # Logs
 gateway.log

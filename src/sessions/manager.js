@@ -1,0 +1,352 @@
+'use strict'
+
+/**
+ * Manajer sesi WhatsApp (Baileys).
+ *
+ * File ini sebelumnya tidak ikut ter-commit karena pola .gitignore
+ * "sessions/" ikut mengabaikan folder src/sessions/. Isinya ditulis ulang
+ * mengikuti antarmuka yang dipakai route yang sudah ada:
+ * emitter, getOrCreateSession, removeSession, getSocket, sendMessage,
+ * sendMediaMessage — ditambah deleteSession, closeAllSessions, dan
+ * restoreSessions untuk pemulihan setelah restart.
+ */
+
+const fs = require('fs')
+const path = require('path')
+const { EventEmitter } = require('events')
+const QRCode = require('qrcode')
+const { v4: uuidv4 } = require('uuid')
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+} = require('@whiskeysockets/baileys')
+const db = require('../db')
+const { deliverWebhook } = require('../utils/webhook')
+
+const emitter = new EventEmitter()
+const sockets = new Map() // sessionId -> sock
+const creating = new Map() // sessionId -> Promise<sock>
+const intentionalClose = new Set()
+
+// Auth state Baileys di root repo: <repo>/sessions/<sessionId>/
+const SESSIONS_DIR = path.join(__dirname, '../../sessions')
+
+const silentLogger = {
+  level: 'silent',
+  child: () => silentLogger,
+  trace: () => {},
+  debug: () => {},
+  info: () => {},
+  warn: (...args) => console.warn('[baileys]', ...args),
+  error: (...args) => console.error('[baileys]', ...args),
+  fatal: (...args) => console.error('[baileys]', ...args),
+}
+
+function authDirFor(sessionId) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(sessionId)) {
+    throw new Error('ID sesi tidak valid')
+  }
+  return path.join(SESSIONS_DIR, sessionId)
+}
+
+function updateSessionStatus(sessionId, status, qr) {
+  try {
+    if (qr === undefined) {
+      db.run('UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?', [status, Date.now(), sessionId])
+    } else {
+      db.run('UPDATE sessions SET status = ?, qr = ?, updated_at = ? WHERE id = ?', [
+        status,
+        qr,
+        Date.now(),
+        sessionId,
+      ])
+    }
+  } catch (err) {
+    console.error('[sessions] gagal memperbarui status:', err.message)
+  }
+}
+
+function extractMessageBody(message) {
+  if (!message) return ''
+  return (
+    message.conversation ||
+    message.extendedTextMessage?.text ||
+    message.imageMessage?.caption ||
+    message.videoMessage?.caption ||
+    message.documentMessage?.caption ||
+    ''
+  )
+}
+
+function messageTimestampMs(value) {
+  const seconds = typeof value?.toNumber === 'function' ? value.toNumber() : Number(value)
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now()
+}
+
+async function handleIncomingMessage(sessionId, msg) {
+  const remoteJid = msg.key?.remoteJid
+  if (!remoteJid || remoteJid === 'status@broadcast' || msg.key?.fromMe) return
+
+  const messageId = msg.key.id || uuidv4()
+  const body = extractMessageBody(msg.message)
+  const timestamp = messageTimestampMs(msg.messageTimestamp)
+  const isGroup = remoteJid.endsWith('@g.us')
+  const from = isGroup ? msg.key.participant || remoteJid : remoteJid
+
+  // Lewati duplikat (Baileys bisa mengirim ulang event yang sama).
+  const existing = db.get('SELECT id FROM messages WHERE session_id = ? AND message_id = ?', [sessionId, messageId])
+  if (existing) return
+
+  db.run(
+    `INSERT INTO messages (id, session_id, direction, from_jid, to_jid, body, message_id, timestamp)
+     VALUES (?, ?, 'in', ?, ?, ?, ?, ?)`,
+    [uuidv4(), sessionId, from, remoteJid, body, messageId, timestamp]
+  )
+
+  const payload = {
+    session_id: sessionId,
+    type: 'message',
+    message: {
+      id: messageId,
+      from,
+      chat: remoteJid,
+      is_group: isGroup,
+      push_name: msg.pushName || null,
+      body,
+      timestamp,
+    },
+  }
+  emitter.emit('message', sessionId, payload)
+
+  const session = db.get('SELECT webhook_url FROM sessions WHERE id = ?', [sessionId])
+  if (session?.webhook_url) {
+    try {
+      const response = await deliverWebhook(session.webhook_url, payload)
+      if (!response.ok) {
+        console.warn(`[webhook] sesi ${sessionId}: agen membalas HTTP ${response.status}`)
+      }
+    } catch (err) {
+      console.error(`[webhook] sesi ${sessionId}: gagal mengirim:`, err.message)
+    }
+  }
+}
+
+function upsertContacts(sessionId, contacts) {
+  for (const contact of contacts || []) {
+    if (!contact?.id) continue
+    const name = contact.name || contact.notify || contact.verifiedName || null
+    const phone = contact.id.split('@')[0] || null
+    const existing = db.get('SELECT id FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id])
+    if (existing) {
+      db.run('UPDATE contacts SET name = COALESCE(?, name), phone = ?, updated_at = ? WHERE id = ?', [
+        name,
+        phone,
+        Date.now(),
+        existing.id,
+      ])
+    } else {
+      db.run('INSERT INTO contacts (id, session_id, jid, name, phone, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [
+        uuidv4(),
+        sessionId,
+        contact.id,
+        name,
+        phone,
+        Date.now(),
+      ])
+    }
+  }
+}
+
+async function createSession(sessionId) {
+  const authDir = authDirFor(sessionId)
+  fs.mkdirSync(authDir, { recursive: true })
+  const { state, saveCreds } = await useMultiFileAuthState(authDir)
+
+  let version
+  try {
+    ;({ version } = await fetchLatestBaileysVersion())
+  } catch (err) {
+    console.warn('[sessions] gagal mengambil versi Baileys terbaru, memakai bawaan:', err.message)
+  }
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: silentLogger,
+    printQRInTerminal: false,
+    browser: ['WhatsApp Gateway', 'Chrome', '1.1.0'],
+    syncFullHistory: false,
+  })
+  sockets.set(sessionId, sock)
+  intentionalClose.delete(sessionId)
+  updateSessionStatus(sessionId, 'connecting')
+
+  sock.ev.on('creds.update', saveCreds)
+
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect, qr } = update
+    if (qr) {
+      try {
+        const qrDataUrl = await QRCode.toDataURL(qr)
+        updateSessionStatus(sessionId, 'connecting', qrDataUrl)
+      } catch (err) {
+        console.error('[sessions] gagal membuat QR:', err.message)
+      }
+    }
+    if (connection === 'open') {
+      updateSessionStatus(sessionId, 'connected', null)
+      emitter.emit('connected', sessionId)
+    }
+    if (connection === 'close') {
+      const statusCode = lastDisconnect?.error?.output?.statusCode
+      const loggedOut = statusCode === DisconnectReason.loggedOut
+      sockets.delete(sessionId)
+      if (intentionalClose.has(sessionId)) {
+        intentionalClose.delete(sessionId)
+        updateSessionStatus(sessionId, 'disconnected', null)
+        return
+      }
+      if (loggedOut) {
+        updateSessionStatus(sessionId, 'disconnected', null)
+        // Kredensial sudah tidak berlaku; hapus agar connect berikutnya
+        // meminta QR baru, bukan berputar di sesi yang mati.
+        fs.rm(authDir, { recursive: true, force: true }, () => {})
+        emitter.emit('logged-out', sessionId)
+        return
+      }
+      updateSessionStatus(sessionId, 'connecting', null)
+      setTimeout(() => {
+        getOrCreateSession(sessionId).catch((err) =>
+          console.error(`[sessions] reconnect sesi ${sessionId} gagal:`, err.message)
+        )
+      }, 3000).unref?.()
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return
+    for (const msg of messages || []) {
+      try {
+        await handleIncomingMessage(sessionId, msg)
+      } catch (err) {
+        console.error('[sessions] gagal memproses pesan masuk:', err.message)
+      }
+    }
+  })
+
+  sock.ev.on('contacts.upsert', (contacts) => {
+    try {
+      upsertContacts(sessionId, contacts)
+    } catch (err) {
+      console.error('[sessions] gagal menyimpan kontak:', err.message)
+    }
+  })
+  sock.ev.on('contacts.update', (contacts) => {
+    try {
+      upsertContacts(sessionId, contacts)
+    } catch (err) {
+      console.error('[sessions] gagal memperbarui kontak:', err.message)
+    }
+  })
+
+  return sock
+}
+
+async function getOrCreateSession(sessionId) {
+  const existing = sockets.get(sessionId)
+  if (existing) return existing
+  if (creating.has(sessionId)) return creating.get(sessionId)
+  const promise = createSession(sessionId).finally(() => creating.delete(sessionId))
+  creating.set(sessionId, promise)
+  return promise
+}
+
+function getSocket(sessionId) {
+  return sockets.get(sessionId) || null
+}
+
+function requireSocket(sessionId) {
+  const sock = getSocket(sessionId)
+  if (!sock) {
+    throw new Error('Sesi WhatsApp belum terhubung')
+  }
+  return sock
+}
+
+async function sendMessage(sessionId, jid, content) {
+  const sock = requireSocket(sessionId)
+  return sock.sendMessage(jid, content)
+}
+
+async function sendMediaMessage(sessionId, jid, filePath, mimetype, caption) {
+  const sock = requireSocket(sessionId)
+  const buffer = fs.readFileSync(filePath)
+  let content
+  if (mimetype.startsWith('image/')) {
+    content = { image: buffer, caption: caption || undefined, mimetype }
+  } else if (mimetype.startsWith('video/')) {
+    content = { video: buffer, caption: caption || undefined, mimetype }
+  } else {
+    content = {
+      document: buffer,
+      caption: caption || undefined,
+      mimetype,
+      fileName: path.basename(filePath),
+    }
+  }
+  return sock.sendMessage(jid, content)
+}
+
+/** Putuskan koneksi tanpa menghapus kredensial (bisa connect lagi tanpa QR). */
+function removeSession(sessionId) {
+  const sock = sockets.get(sessionId)
+  intentionalClose.add(sessionId)
+  sockets.delete(sessionId)
+  if (sock) {
+    try {
+      sock.end(undefined)
+    } catch (err) {
+      // abaikan: socket mungkin sudah tertutup
+    }
+  }
+}
+
+/** Putuskan koneksi dan hapus kredensial sesi dari disk. */
+function deleteSession(sessionId) {
+  removeSession(sessionId)
+  fs.rmSync(authDirFor(sessionId), { recursive: true, force: true })
+}
+
+function closeAllSessions() {
+  for (const sessionId of [...sockets.keys()]) {
+    removeSession(sessionId)
+  }
+}
+
+/** Sambungkan ulang sesi yang sebelumnya terhubung, setelah server restart. */
+async function restoreSessions() {
+  const rows = db.all("SELECT id FROM sessions WHERE status IN ('connected', 'connecting')")
+  for (const row of rows) {
+    try {
+      await getOrCreateSession(row.id)
+    } catch (err) {
+      console.error(`[sessions] gagal memulihkan sesi ${row.id}:`, err.message)
+      updateSessionStatus(row.id, 'disconnected', null)
+    }
+  }
+  return rows.length
+}
+
+module.exports = {
+  emitter,
+  getOrCreateSession,
+  removeSession,
+  deleteSession,
+  closeAllSessions,
+  restoreSessions,
+  getSocket,
+  sendMessage,
+  sendMediaMessage,
+}
