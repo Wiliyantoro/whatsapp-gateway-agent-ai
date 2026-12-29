@@ -4,7 +4,7 @@ const cors = require('cors')
 const morgan = require('morgan')
 const rateLimit = require('express-rate-limit')
 const db = require('./db')
-const { emitter, restoreSessions, closeAllSessions } = require('./sessions/manager')
+const { emitter, restoreSessions, closeAllSessions, retryWebhookQueue } = require('./sessions/manager')
 const config = require('./config')
 
 const authRoutes = require('./routes/auth')
@@ -86,6 +86,25 @@ app.use('/api/sessions/:sessionId', policyRoutes)
 app.use('/api/sessions/:sessionId', agentRoutes)
 
 // Halaman QR sederhana: masukkan API key + session id, QR diperbarui otomatis.
+app.get('/dashboard', (req, res) => {
+  res.type('html').send(`<!doctype html><html lang="id"><head><meta charset="utf-8">
+<title>WA Gateway Dashboard</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font-family:system-ui;margin:2rem;max-width:720px}input,button{padding:.5rem;margin:.25rem 0;width:100%}
+pre{background:#111;color:#0f0;padding:1rem;overflow:auto}</style></head><body>
+<h1>WhatsApp Gateway</h1>
+<label>API key <input id="key" type="password"></label>
+<label>Session ID <input id="sid"></label>
+<button onclick="load()">Muat status</button><pre id="out">—</pre>
+<script>
+async function get(p){const r=await fetch(p,{headers:{Authorization:'ApiKey '+key.value}});return r.json()}
+async function load(){const s=sid.value;out.textContent=JSON.stringify({
+ health:await get('/health'),session:await get('/api/sessions/'+s),
+ mode:await get('/api/sessions/'+s+'/reply-mode'),
+ policy:await get('/api/sessions/'+s+'/policy'),
+ drafts:await get('/api/sessions/'+s+'/drafts'),
+ metrics:await get('/api/sessions/'+s+'/metrics')},null,2)}
+</script></body></html>`)
+})
 app.get('/qr', (req, res) => {
   res.type('html').send(`<!doctype html><html lang="id"><head><meta charset="utf-8">
 <title>Scan QR WhatsApp Gateway</title></head><body style="font-family:sans-serif;text-align:center">
@@ -111,6 +130,7 @@ async function mulai(){
 })
 
 // Worker kirim terjadwal (tiap 30 detik, tetap lewat pagar anti-ban).
+setInterval(() => { retryWebhookQueue().catch(() => {}) }, 30_000)
 setInterval(async () => {
   try {
     const due = db.all("SELECT * FROM scheduled_messages WHERE status = 'pending' AND send_at <= ? LIMIT 20", [Date.now()])

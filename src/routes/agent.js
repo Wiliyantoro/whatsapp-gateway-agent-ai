@@ -245,4 +245,77 @@ router.post('/newsletter', authenticate, requireOwnedSession, async (req, res) =
   return res.status(201).json(meta)
 })
 
+
+// Kirim tipe lengkap: lokasi, kontak, polling, stiker/voice via URL media.
+router.post('/send-typed', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const { to, type } = req.body || {}
+  if (!to || !type) return res.status(400).json({ error: 'to dan type wajib' })
+  const content = {
+    location: () => ({ location: { degreesLatitude: Number(req.body.lat), degreesLongitude: Number(req.body.lng), name: req.body.name } }),
+    contact: () => ({ contacts: { displayName: req.body.name, contacts: [{ vcard: `BEGIN:VCARD\nVERSION:3.0\nFN:${req.body.name}\nTEL;type=CELL:${req.body.phone}\nEND:VCARD` }] } }),
+    poll: () => ({ poll: { name: req.body.name, values: req.body.values || [], selectableCount: Number(req.body.selectable) || 1 } }),
+    sticker: () => ({ sticker: { url: req.body.url } }),
+    voice: () => ({ audio: { url: req.body.url }, mimetype: 'audio/ogg; codecs=opus', ptt: true }),
+  }[type]
+  if (!content) return res.status(400).json({ error: 'type harus location/contact/poll/sticker/voice' })
+  const sent = await sock.sendMessage(to, content())
+  return res.json({ status: 'terkirim', id: sent?.key?.id || null })
+})
+
+// Profil, privasi, blokir.
+router.post('/profile/name', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  if (!req.body?.name) return res.status(400).json({ error: 'name wajib' })
+  await sock.updateProfileName(req.body.name)
+  return res.json({ status: 'ok' })
+})
+router.post('/profile/privacy', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const { kind, value } = req.body || {}
+  const fns = { last_seen: 'updateLastSeenPrivacy', online: 'updateOnlinePrivacy',
+    profile_picture: 'updateProfilePicturePrivacy', status: 'updateStatusPrivacy',
+    read_receipts: 'updateReadReceiptsPrivacy', groups: 'updateGroupsAddPrivacy' }
+  if (!fns[kind] || !value) return res.status(400).json({ error: 'kind/value tidak valid' })
+  await sock[fns[kind]](value)
+  return res.json({ status: 'ok', kind, value })
+})
+router.post('/block', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const { jid, action } = req.body || {}
+  if (!jid || !['block', 'unblock'].includes(action)) return res.status(400).json({ error: 'jid dan action block/unblock wajib' })
+  await sock.updateBlockStatus(jid, action)
+  return res.json({ status: 'ok', action })
+})
+
+// Gabung grup lewat tautan undangan + pesan menghilang grup.
+router.post('/groups/join', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const code = String(req.body?.invite || '').split('/').pop()
+  if (!code) return res.status(400).json({ error: 'invite wajib' })
+  const jid = await sock.groupAcceptInvite(code)
+  return res.json({ status: 'joined', group_id: jid })
+})
+router.post('/groups/:groupId/ephemeral', authenticate, requireOwnedSession, async (req, res) => {
+  const sock = sockOr400(req, res); if (!sock) return undefined
+  const seconds = Number(req.body?.seconds) || 0
+  await sock.groupToggleEphemeral(req.params.groupId, seconds)
+  return res.json({ status: 'ok', seconds })
+})
+
+// Metrik sesi untuk dashboard/alert.
+router.get('/metrics', authenticate, requireOwnedSession, (req, res) => {
+  const sid = req.params.sessionId
+  const one = (sql) => db.get(sql, [sid])?.n || 0
+  return res.json({
+    messages_total: one('SELECT COUNT(*) n FROM messages WHERE session_id = ?'),
+    messages_in: one("SELECT COUNT(*) n FROM messages WHERE session_id = ? AND direction = 'in'"),
+    messages_out: one("SELECT COUNT(*) n FROM messages WHERE session_id = ? AND direction = 'out'"),
+    drafts_pending: one("SELECT COUNT(*) n FROM drafts WHERE session_id = ? AND status = 'pending'"),
+    scheduled_pending: one("SELECT COUNT(*) n FROM scheduled_messages WHERE session_id = ? AND status = 'pending'"),
+    webhook_queue: db.get('SELECT COUNT(*) n FROM webhook_queue')?.n || 0,
+    contacts: one('SELECT COUNT(*) n FROM contacts WHERE session_id = ?'),
+  })
+})
+
 module.exports = router

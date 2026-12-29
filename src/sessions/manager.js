@@ -177,9 +177,15 @@ async function emitWebhook(sessionId, payload) {
   if (session?.webhook_url) {
     try {
       const response = await deliverWebhook(session.webhook_url, payload)
-      if (!response.ok) console.warn(`[webhook] sesi ${sessionId}: agen membalas HTTP ${response.status}`)
+      if (!response.ok) throw new Error('webhook HTTP ' + response.status)
     } catch (err) {
-      console.error(`[webhook] sesi ${sessionId}: gagal mengirim:`, err.message)
+      // Penerima mati sesaat tidak boleh menghilangkan event: antrekan retry.
+      try {
+        db.run(`INSERT INTO webhook_queue (id, url, payload, attempts, next_retry_at, last_error, created_at)
+                VALUES (?, ?, ?, 0, ?, ?, ?)`,
+          [crypto.randomUUID(), session.webhook_url, JSON.stringify(payload),
+           Date.now() + 30_000, String(err.message || err).slice(0, 300), Date.now()])
+      } catch (e) { console.error('[webhook] gagal antre retry:', e.message) }
     }
   }
 }
@@ -271,6 +277,24 @@ async function handleIncomingMessage(sessionId, msg) {
     },
   }
   await emitWebhook(sessionId, payload)
+}
+
+async function retryWebhookQueue() {
+  const due = db.all('SELECT * FROM webhook_queue WHERE next_retry_at <= ? ORDER BY created_at LIMIT 20', [Date.now()])
+  for (const item of due) {
+    try {
+      const res = await deliverWebhook(item.url, JSON.parse(item.payload))
+      if (!res.ok) throw new Error('webhook HTTP ' + res.status)
+      db.run('DELETE FROM webhook_queue WHERE id = ?', [item.id])
+    } catch (err) {
+      const attempts = item.attempts + 1
+      if (attempts >= 8) { db.run('DELETE FROM webhook_queue WHERE id = ?', [item.id]); continue }
+      const backoff = Math.min(30_000 * 2 ** attempts, 30 * 60_000)
+      db.run('UPDATE webhook_queue SET attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?',
+        [attempts, Date.now() + backoff, String(err.message || err).slice(0, 300), item.id])
+    }
+  }
+  return due.length
 }
 
 function upsertContacts(sessionId, contacts) {
@@ -579,6 +603,7 @@ module.exports = {
   sendMessage,
   sendMediaMessage,
   pullHistory,
+  retryWebhookQueue,
   storeHistoryMessages,
   syncContacts,
 }

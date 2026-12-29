@@ -140,7 +140,12 @@ async function init() {
     CREATE TABLE IF NOT EXISTS participant_labels (
       session_id TEXT NOT NULL, jid TEXT NOT NULL, label TEXT NOT NULL,
       created_at INTEGER NOT NULL, PRIMARY KEY (session_id, jid));
-    CREATE TABLE IF NOT EXISTS scheduled_messages (
+    CREATE TABLE IF NOT EXISTS webhook_queue (
+    id TEXT PRIMARY KEY, url TEXT NOT NULL, payload TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, next_retry_at INTEGER NOT NULL,
+    last_error TEXT, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS scheduled_messages (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, to_jid TEXT NOT NULL, body TEXT NOT NULL,
       send_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, sent_at INTEGER, error TEXT);
   `)
