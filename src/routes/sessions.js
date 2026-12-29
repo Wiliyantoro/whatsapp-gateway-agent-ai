@@ -4,7 +4,8 @@ const db = require('../db')
 const { v4: uuidv4 } = require('uuid')
 const { authenticate } = require('../middleware/auth')
 const { requireOwnedSession } = require('../middleware/session')
-const { getOrCreateSession, removeSession, deleteSession } = require('../sessions/manager')
+const { getOrCreateSession, removeSession, deleteSession, getSocket } = require('../sessions/manager')
+const { normalizeJid } = require('../utils/jid')
 
 router.post('/', authenticate, (req, res) => {
   const { name } = req.body || {}
@@ -38,6 +39,26 @@ router.get('/:id', authenticate, requireOwnedSession, (req, res) => {
 
 router.get('/:id/qr', authenticate, requireOwnedSession, (req, res) => {
   return res.json({ qr: req.session.qr, status: req.session.status })
+})
+
+// Pairing code (alternatif QR): minta kode 8 digit untuk akun WhatsApp
+// yang akan menautkan gateway sebagai perangkat tertaut. Hanya berlaku
+// saat sesi sedang connecting (belum linked) dan dimiliki user yang sama.
+// Kode ini sama sensitifnya dengan QR: hanya untuk pemilik nomornya.
+router.post('/:id/pairing-code', authenticate, requireOwnedSession, async (req, res) => {
+  const jid = normalizeJid(req.body?.phone)
+  if (!jid || !jid.endsWith('@s.whatsapp.net')) {
+    return res.status(400).json({ error: 'Field "phone" bukan nomor WhatsApp yang valid' })
+  }
+  const sock = getSocket(req.params.id)
+  if (!sock) return res.status(400).json({ error: 'Sesi belum berjalan; start dulu lewat POST /connect' })
+  if (sock.user) return res.status(400).json({ error: 'Sesi sudah linked ke sebuah akun' })
+  try {
+    const code = await sock.requestPairingCode(jid.split('@')[0])
+    return res.json({ code, cara: 'WhatsApp > Setelan > Perangkat tertaut > Tautkan perangkat > Tautkan dengan nomor telepon saja, lalu masukkan kode ini' })
+  } catch (err) {
+    return res.status(500).json({ error: 'Gagal meminta pairing code: ' + (err?.message || 'unknown') })
+  }
 })
 
 router.post('/:id/connect', authenticate, requireOwnedSession, async (req, res) => {
