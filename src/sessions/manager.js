@@ -349,7 +349,7 @@ async function createSession(sessionId) {
     fetchAgent: agent,
     logger: silentLogger,
     printQRInTerminal: false,
-    browser: ['WhatsApp Gateway', 'Chrome', '1.1.0'],
+    browser: [config.browserOs, config.browserName, config.browserVersion],
     syncFullHistory: false,
   })
   sockets.set(sessionId, sock)

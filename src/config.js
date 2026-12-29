@@ -50,4 +50,9 @@ module.exports = {
   // pada webhook pesan masuk (anti prompt-injection). Kosong = tidak
   // ada pengirim yang boleh memberi perintah ke agent/aplikasi.
   ownerNumbers: process.env.WA_OWNER_NUMBERS || '',
+  // Identitas perangkat tertaut yang terlihat di WhatsApp (Perangkat
+  // Tertaut). Default menyerupai WhatsApp Web di Chrome Windows.
+  browserOs: process.env.WA_BROWSER_OS || 'Windows',
+  browserName: process.env.WA_BROWSER_NAME || 'Chrome',
+  browserVersion: process.env.WA_BROWSER_VERSION || '10.0.22631',
 }
