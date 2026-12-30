@@ -102,7 +102,7 @@ router.post('/media', authenticate, requireOwnedSession, uploadSingleFile, async
     const result = await guardedSend(
       sessionId, jid, 'media',
       typeof key === 'string' && key.length > 0 && key.length <= 128 ? key : null,
-      () => sendMediaMessage(sessionId, jid, req.file.path, req.file.mimetype, caption)
+      () => sendMediaMessage(sessionId, jid, req.file.path, req.file.mimetype, caption, req.file.originalname)
     )
     const messageId = result.id
     try {
