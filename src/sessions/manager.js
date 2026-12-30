@@ -533,7 +533,7 @@ async function sendMessage(sessionId, jid, content) {
   return sock.sendMessage(jid, content)
 }
 
-async function sendMediaMessage(sessionId, jid, filePath, mimetype, caption) {
+async function sendMediaMessage(sessionId, jid, filePath, mimetype, caption, originalName) {
   const sock = requireSocket(sessionId)
   const buffer = fs.readFileSync(filePath)
   let content
@@ -546,7 +546,7 @@ async function sendMediaMessage(sessionId, jid, filePath, mimetype, caption) {
       document: buffer,
       caption: caption || undefined,
       mimetype,
-      fileName: path.basename(filePath),
+      fileName: originalName || path.basename(filePath),
     }
   }
   return sock.sendMessage(jid, content)
