@@ -389,3 +389,14 @@ WhatsApp Web (Baileys) adalah pendekatan non-resmi dan bisa melanggar [Terms of 
 - **Backup/restore**: `node scripts/backup.js` dan
   `node scripts/backup.js restore backups/<timestamp>`
   (berisi kredensial sesi, jaga seperti rahasia).
+## Lisensi
+
+Copyright (C) 2026 Ketut Wiliyantoro
+
+Proyek ini dilisensikan di bawah GNU Affero General Public License
+versi 3 (AGPL-3.0). Teks lengkapnya ada di file [LICENSE](LICENSE).
+
+Artinya: bebas dipakai, diubah, dan disebarkan, termasuk untuk
+keperluan komersial, tetapi versi ubahan yang disebarkan atau
+dijalankan sebagai layanan jaringan wajib membuka kode sumbernya
+dengan lisensi yang sama.
