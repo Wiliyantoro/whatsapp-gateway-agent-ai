@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken')
 const db = require('../db')
 const config = require('../config')
 const { hashApiKey } = require('../utils/api-key')
+const { isSendPath } = require('../utils/send-path')
 
 function authenticate(req, res, next) {
   const header = req.headers.authorization
@@ -46,7 +47,7 @@ function authenticate(req, res, next) {
       if (!appKey) return res.status(401).json({ error: 'API Key tidak valid' })
       const scopes = String(appKey.scopes || 'read').split(',')
       const isWrite = req.method !== 'GET'
-      const isSend = /\/messages(\/|$)|\/broadcast|\/reply/.test(req.path)
+      const isSend = isSendPath(req)
       if (!scopes.includes('admin') && isWrite && !(isSend && scopes.includes('send'))) {
         return res.status(403).json({ error: 'API key aplikasi ini tidak punya scope untuk aksi itu' })
       }
